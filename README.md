@@ -1,0 +1,100 @@
+# Blue Slip
+
+Named for the NSW blue slip: no slip, no rego. Here: no slip, no key.
+
+Blue Slip (`blueslip`) wraps `ssh` and git's SSH commit signing for people who run AI coding agents with an SSH key
+agent that asks for approval on every use (Bitwarden's SSH agent today). Before a request reaches the key agent,
+Blue Slip:
+
+1. checks that the agent lodged a slip first, saying why (`blueslip lodge "push the spec"`);
+2. posts a notice saying which key, for which app, folder and command, and why;
+3. runs the real `ssh` or `ssh-keygen`, so the key agent's own prompt still names it;
+4. logs the request: who asked, the reason, how long the approval took, and the outcome.
+
+**It is not a security boundary against code already running as your user.** Such code can lodge a slip, fake a
+notice, or call the real `ssh` or the agent socket directly. Blue Slip cuts noise, explains prompts and measures them;
+the key agent's own prompt stays the trusted one.
+
+## Requirements
+
+- macOS. Version 0.4 is macOS-only: the code builds elsewhere, but process lookup and notices have no other
+  implementation yet.
+- The Bitwarden desktop app with its SSH agent turned on. It is the only key agent supported so far.
+- Go 1.27.3 or later, to install.
+
+## Install
+
+```bash
+go install github.com/DanielHreben/blueslip/cmd/...@v0.4.0   # blueslip and blueslip-notify
+blueslip install   # links ~/.local/bin/ssh, blueslip, blueslip-sign, scp and sftp, points git at them, builds ~/Applications/BlueSlip.app; asks first
+blueslip doctor
+```
+
+`~/.local/bin` must come before the real `ssh` on `PATH`. Settings live in `~/.config/blueslip/config.toml`
+(all optional):
+
+```toml
+mode = "log-only"          # or "enforce"
+approval_limit = "2m"      # give up waiting for an approval after this
+reason_ttl = "2m"          # how long a lodged slip lasts
+bitwarden_socket = "~/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock"
+notifier = "macos"         # BlueSlip.app (falls back to osascript if it's missing), or "none"
+```
+
+**Modes.** `log-only` (the default) refuses nothing: requests without a slip are logged as `would-refuse`, and setup
+problems only print a warning. `enforce` refuses requests without a slip before the key agent is asked, and refuses
+everything while the setup is broken. The approval limit applies in both.
+
+## For agents
+
+Lodge a slip saying why before any `ssh`, `git push`, or signed commit, then run it:
+
+```bash
+blueslip lodge "push the spec"                                          # for this repo, any key and host, for 2 minutes
+blueslip lodge "deploy the site" --key deploy --to server.example.com   # narrower
+```
+
+When Blue Slip stops a request, it says why on stderr and exits with its own code:
+
+| Exit | Meaning | What to do |
+|---|---|---|
+| 2 | usage error, e.g. no `lodge` | fix the command (stderr shows the right form) |
+| 80 | no slip lodged (intended, not a fault) | lodge one, retry once |
+| 81 | the owner refused, or the key agent is locked | don't retry or work around it; tell the owner and stop |
+| 82 | no approval within the limit | don't retry or work around it; tell the owner and stop |
+| 83 | setup problem | run `blueslip doctor`; don't call ssh directly; tell the owner |
+| 84 | several refusals in a row | stop and ask the owner |
+
+Claude Code can lodge slips automatically: see [`integrations/claude-code`](integrations/claude-code/README.md).
+
+## For the owner
+
+Approve a key-agent prompt only when **a notice came first** and the agent's prompt names **`ssh` or `ssh-keygen`**.
+A prompt with no notice before it, or naming anything else (`node`, `python3`), is something going around Blue Slip:
+refuse it.
+
+Your own commands in Terminal or iTerm need no slip. If Blue Slip itself is broken, `BLUESLIP_BYPASS=1` skips it for
+one command from your terminal (logged), or call the real `ssh` by its full path.
+
+```bash
+blueslip stats     # today: prompts, waits, refusals, requests without a slip
+blueslip log --last 20
+```
+
+## Notifications
+
+Notices come from `~/Applications/BlueSlip.app` ("Blue Slip" in Notification settings), a small app `blueslip install`
+builds and signs locally (macOS shows notifications only for an app). macOS asks once to allow them. They use the
+*alert* style, so they stay until you close them; **Show log** (or clicking the notice) opens the request log. The
+title is the key and where it goes, the subtitle the app and folder, the body the reason and the command.
+
+## Not covered in 0.4
+
+- A `ProxyJump` leg is started by the real ssh, so it doesn't go through Blue Slip; its prompt comes without a notice.
+  `doctor` warns about jump hosts.
+- Programs that call `/usr/bin/ssh` or the agent socket directly.
+- Linux, Secretive, notices for remote devboxes.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

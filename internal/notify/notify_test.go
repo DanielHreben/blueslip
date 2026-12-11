@@ -1,0 +1,58 @@
+package notify
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestNoticeLayout(t *testing.T) {
+	n := Notice(Request{Key: "work-key", Target: "server", App: "claude", Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
+		Command: "ssh server journalctl -u backup", Reason: "Count the failed backups"})
+	if n.Title != "work-key → server" {
+		t.Errorf("title %q", n.Title)
+	}
+	if n.Subtitle != "claude · site/fix-login-1a2b3c" {
+		t.Errorf("subtitle %q", n.Subtitle)
+	}
+	if n.Body != "Count the failed backups\nssh server journalctl -u backup" {
+		t.Errorf("body %q", n.Body)
+	}
+}
+
+func TestNoticeNoReasonAndLongCommand(t *testing.T) {
+	n := Notice(Request{Key: "work-key", Target: "github.com", App: "node", Folder: "/r/webapp", Command: "ssh " + strings.Repeat("x", 300)})
+	if !strings.HasPrefix(n.Body, "(no slip lodged)\nssh ") || len([]rune(n.Body)) > 17+1+120 {
+		t.Errorf("body %q (%d)", n.Body, len([]rune(n.Body)))
+	}
+	if n.Subtitle != "node · webapp" {
+		t.Errorf("subtitle %q", n.Subtitle)
+	}
+}
+
+func TestNoticeSigning(t *testing.T) {
+	n := Notice(Request{Key: "work-key", Signing: true, App: "claude", Folder: "/Users/me/code/site", Command: "git commit -m x", Reason: "r"})
+	if n.Title != "work-key → commit signature" {
+		t.Errorf("title %q", n.Title)
+	}
+}
+
+func TestShortFolder(t *testing.T) {
+	for in, want := range map[string]string{
+		"/Users/me/code/site":                        "site",
+		"/Users/me/code/infra/.claude/worktrees/abc": "infra/abc",
+		"/": "/",
+		"":  "",
+	} {
+		if got := ShortFolder(in); got != want {
+			t.Errorf("%q: %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestAppleScriptEscaping(t *testing.T) {
+	got := appleScript(Notification{Title: `a "t"`, Subtitle: "s", Body: `say \"hi\"`})
+	want := `display notification "say \\\"hi\\\"" with title "a \"t\"" subtitle "s"`
+	if got != want {
+		t.Fatalf("\n got %s\nwant %s", got, want)
+	}
+}
