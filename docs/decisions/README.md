@@ -1,0 +1,37 @@
+# Decisions
+
+Each file here records one decision about Blue Slip: what was chosen, what else was on the table, and why. Files are
+numbered in the order the decisions were made. A record isn't rewritten later: a new record supersedes it, and the old
+one's status says so.
+
+## Format
+
+`NNNN-short-slug.md`:
+
+```markdown
+# NNNN. <The decision, stated as a fact>
+
+- Status: Accepted | Accepted, not yet implemented | Superseded by NNNN
+- Date: YYYY-MM-DD
+
+## Context
+The problem that called for a choice, and the limits at the time.
+
+## Decision
+What Blue Slip does, stated so it can be checked against the code.
+
+## Options considered
+- **Chosen option**: why.
+- **Alternative**: why not.
+
+## Consequences
+What it makes easy, what it costs, what it rules out.
+
+## Cost if wrong
+How hard it is to undo, and what would break.
+```
+
+## Index
+
+| # | Decision | Status |
+|---|---|---|
