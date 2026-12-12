@@ -54,3 +54,4 @@ How hard it is to undo, and what would break.
 | [0017](0017-slip-lifetime.md) | A slip isn't used up; it lasts 2 minutes by default | Accepted |
 | [0018](0018-lodge-command.md) | Agents lodge a slip with `blueslip lodge "<why>"`, and the verb is required | Accepted |
 | [0019](0019-agent-hooks.md) | Agent hooks are optional and per agent; Claude Code's lodges slips for matching commands | Accepted |
+| [0020](0020-owner-terminal.md) | Requests from the owner's own terminal need no slip, and get no notice or approval limit | Accepted |
