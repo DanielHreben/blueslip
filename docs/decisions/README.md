@@ -48,3 +48,4 @@ How hard it is to undo, and what would break.
 | [0011](0011-gate-signatures-with-the-guarded-agent.md) | A signing request is gated when it's a signature and the guarded key agent is in use | Accepted |
 | [0012](0012-wrap-scp-and-sftp.md) | scp and sftp are wrapped so their connections go through Blue Slip's ssh | Accepted |
 | [0013](0013-proxyjump-not-wrapped.md) | ProxyJump legs aren't wrapped; setup checks warn about them | Accepted |
+| [0014](0014-reused-shared-connections.md) | Sessions over a live shared connection pass without a slip, with ssh's fallback to a fresh login turned off | Accepted |
