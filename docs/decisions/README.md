@@ -39,3 +39,4 @@ How hard it is to undo, and what would break.
 | [0002](0002-wrap-programs-not-the-socket.md) | Blue Slip wraps ssh and ssh-keygen instead of proxying the key agent's socket | Accepted |
 | [0003](0003-bitwarden-first-behind-a-back-end-interface.md) | Blue Slip supports Bitwarden's SSH agent first, behind a small back-end interface | Accepted |
 | [0004](0004-shared-agent-protocol-code.md) | Back-ends share one implementation of the standard SSH agent protocol | Accepted, not yet implemented |
+| [0005](0005-macos-now-linux-left-open.md) | Blue Slip runs on macOS for now, with Linux left open | Accepted |
