@@ -59,3 +59,4 @@ How hard it is to undo, and what would break.
 | [0022](0022-modes.md) | Blue Slip has two modes, log-only and enforce, and log-only is the default | Accepted |
 | [0023](0023-setup-problems.md) | When Blue Slip can't work properly, enforce mode refuses and log-only mode warns | Accepted |
 | [0024](0024-approval-limit.md) | A gated request gets 2 minutes to be approved, and no limit after | Accepted |
+| [0025](0025-repeated-refusals.md) | Repeated refusals change the message, and never block | Accepted |
