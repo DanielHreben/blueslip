@@ -43,3 +43,4 @@ How hard it is to undo, and what would break.
 | [0006](0006-platform-code-behind-interfaces.md) | Platform-specific code lives behind interfaces, one implementation per platform | Accepted, not yet implemented |
 | [0007](0007-written-in-go.md) | Blue Slip is written in Go | Accepted |
 | [0008](0008-one-program-several-names.md) | Blue Slip is one program that acts by the name it's called under | Accepted |
+| [0009](0009-go-install-for-now.md) | Blue Slip is installed from source with go install, for now | Accepted |
