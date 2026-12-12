@@ -37,3 +37,4 @@ How hard it is to undo, and what would break.
 |---|---|---|
 | [0001](0001-not-a-security-boundary.md) | Blue Slip is not a security boundary | Accepted |
 | [0002](0002-wrap-programs-not-the-socket.md) | Blue Slip wraps ssh and ssh-keygen instead of proxying the key agent's socket | Accepted |
+| [0003](0003-bitwarden-first-behind-a-back-end-interface.md) | Blue Slip supports Bitwarden's SSH agent first, behind a small back-end interface | Accepted |
