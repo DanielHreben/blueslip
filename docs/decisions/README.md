@@ -42,3 +42,4 @@ How hard it is to undo, and what would break.
 | [0005](0005-macos-now-linux-left-open.md) | Blue Slip runs on macOS for now, with Linux left open | Accepted |
 | [0006](0006-platform-code-behind-interfaces.md) | Platform-specific code lives behind interfaces, one implementation per platform | Accepted, not yet implemented |
 | [0007](0007-written-in-go.md) | Blue Slip is written in Go | Accepted |
+| [0008](0008-one-program-several-names.md) | Blue Slip is one program that acts by the name it's called under | Accepted |
