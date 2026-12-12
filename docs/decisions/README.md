@@ -65,3 +65,4 @@ How hard it is to undo, and what would break.
 | [0028](0028-stale-notifier-app.md) | doctor checks that the notifier app matches blueslip's version | Accepted, not yet implemented |
 | [0029](0029-notice-content.md) | A notice shows the key and where it goes, who asks from where, and why | Accepted |
 | [0030](0030-key-names.md) | A key's name comes from its public key file, and the key agent is never asked | Accepted |
+| [0031](0031-notifier-interface.md) | Each notifier is a complete implementation of one interface | Accepted, not yet implemented |
