@@ -56,3 +56,4 @@ How hard it is to undo, and what would break.
 | [0019](0019-agent-hooks.md) | Agent hooks are optional and per agent; Claude Code's lodges slips for matching commands | Accepted |
 | [0020](0020-owner-terminal.md) | Requests from the owner's own terminal need no slip, and get no notice or approval limit | Accepted |
 | [0021](0021-slip-lifetime-cap.md) | A slip lasts at most 10 minutes | Accepted, not yet implemented |
+| [0022](0022-modes.md) | Blue Slip has two modes, log-only and enforce, and log-only is the default | Accepted |
