@@ -63,3 +63,4 @@ How hard it is to undo, and what would break.
 | [0026](0026-exit-codes-and-messages.md) | Blue Slip's refusals have their own exit codes, and say what to do next | Accepted |
 | [0027](0027-notifier-app.md) | Notices come from a small app built on the owner's Mac | Accepted |
 | [0028](0028-stale-notifier-app.md) | doctor checks that the notifier app matches blueslip's version | Accepted, not yet implemented |
+| [0029](0029-notice-content.md) | A notice shows the key and where it goes, who asks from where, and why | Accepted |
