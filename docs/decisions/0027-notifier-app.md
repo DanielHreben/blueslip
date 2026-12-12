@@ -21,9 +21,9 @@ is signed ad hoc, registered with macOS, and has no Dock icon. It posts through 
 style, so notices stay until they're closed. Each notice has a **Show log** button that opens the request log, and
 clicking the notice does the same.
 
-blueslip starts the app in the background for each notice and doesn't wait for it. If the app is missing, notices fall
-back to osascript. `notifier = "none"` turns notices off. A notice that fails to post is only a warning: it never
-refuses a request.
+blueslip starts the app in the background for each notice and doesn't wait for it. Today, if the app is missing,
+notices fall back to osascript; 0031 removes that fallback. `notifier = "none"` turns notices off. A notice that fails
+to post is only a warning: it never refuses a request.
 
 ## Options considered
 
