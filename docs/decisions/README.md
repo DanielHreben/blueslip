@@ -50,3 +50,4 @@ How hard it is to undo, and what would break.
 | [0013](0013-proxyjump-not-wrapped.md) | ProxyJump legs aren't wrapped; setup checks warn about them | Accepted |
 | [0014](0014-reused-shared-connections.md) | Sessions over a live shared connection pass without a slip, with ssh's fallback to a fresh login turned off | Accepted |
 | [0015](0015-stale-control-sockets.md) | A shared-connection socket that doesn't answer is removed, and the request logs in afresh | Accepted |
+| [0016](0016-slip-matching.md) | A slip covers its folder and everything inside it, optionally narrowed to a key and a target | Accepted |
