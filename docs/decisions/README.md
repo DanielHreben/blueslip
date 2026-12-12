@@ -61,3 +61,4 @@ How hard it is to undo, and what would break.
 | [0024](0024-approval-limit.md) | A gated request gets 2 minutes to be approved, and no limit after | Accepted |
 | [0025](0025-repeated-refusals.md) | Repeated refusals change the message, and never block | Accepted |
 | [0026](0026-exit-codes-and-messages.md) | Blue Slip's refusals have their own exit codes, and say what to do next | Accepted |
+| [0027](0027-notifier-app.md) | Notices come from a small app built on the owner's Mac | Accepted |
