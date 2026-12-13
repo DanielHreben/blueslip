@@ -68,3 +68,5 @@ How hard it is to undo, and what would break.
 | [0031](0031-notifier-interface.md) | Each notifier is a complete implementation of one interface, with no fallback between them | Accepted, not yet implemented |
 | [0032](0032-request-log.md) | Every gated request is logged as a line of JSON in a local file, behind a storage interface | Accepted |
 | [0033](0033-stats-and-log.md) | stats and log read the request log and summarise it on the command line | Accepted |
+| [0034](0034-install.md) | install shows every change and asks before making it, and touches only the owner's own files | Accepted |
+| [0035](0035-agent-hook-install.md) | install offers each agent's hook on its own, through one integration interface | Accepted, not yet implemented |
