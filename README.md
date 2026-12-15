@@ -124,6 +124,20 @@ says why. After upgrading blueslip, run `blueslip install` again: it rebuilds th
 - Programs that call `/usr/bin/ssh` or the agent socket directly.
 - Linux, Secretive, notices for remote devboxes.
 
+## Development
+
+```bash
+make lint       # golangci-lint with nearly every check on (.golangci.yml says why each one off is off), macOS and Linux
+make test       # unit tests, with the race detector
+make cover      # every function covered, or listed in coverage-exclude.txt with the reason
+make e2e        # builds blueslip and runs it in a throwaway HOME against a test key agent
+make mutation   # gremlins mutation testing, with a floor on the share of mutants the tests catch
+make ci         # all of the above, as CI runs them
+```
+
+The tools are pinned in the Makefile and built into `./bin`. Decisions and their reasons are in
+[`docs/decisions`](docs/decisions/README.md).
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
