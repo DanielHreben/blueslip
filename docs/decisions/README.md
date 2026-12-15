@@ -74,3 +74,4 @@ How hard it is to undo, and what would break.
 | [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted, not yet implemented |
 | [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |
 | [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
+| [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted, not yet implemented |
