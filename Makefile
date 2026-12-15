@@ -41,7 +41,7 @@ cover:
 # condition) and runs the tests, which should fail. Efficacy is the share of mutants they catch. Some
 # mutants can't be caught because they don't change behaviour, so the gate is a floor, not 100%.
 # testagent is a test helper, not product code.
-MUTATION_EFFICACY := 87
+MUTATION_EFFICACY := 99
 mutation: $(GREMLINS)
 	$(GREMLINS) unleash --threshold-efficacy $(MUTATION_EFFICACY) --exclude-files 'testagent/' \
 		-S lt ./internal/...
