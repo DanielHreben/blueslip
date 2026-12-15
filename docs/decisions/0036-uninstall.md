@@ -31,8 +31,8 @@ agent can run.
 
 - **A recorded install, undone change by change**: puts back exactly what was there, and leaves alone what the owner
   changed since.
-- **Restore the backed-up files (0037)**: simplest, but it would also throw away every change made to those files
-  since install.
+- **Keep whole copies of the files and restore them**: simple, but it throws away every change made since install, and
+  the copies may hold secrets.
 - **Instructions in the README only**: nothing to build, but easy to get half right, and git's old values are lost.
 - **Allow it from agents too**: simpler, but it makes switching Blue Slip off one command away for an agent that's been
   refused.

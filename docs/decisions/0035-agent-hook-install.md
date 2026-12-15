@@ -42,8 +42,8 @@ interface, so adding an agent means adding files.
 
 ## Consequences
 
-- Blue Slip edits another tool's settings file. A mistake there could break the agent, so the edit is shown first, the
-  file is backed up before it's changed (0037), and it's left alone when it can't be read safely.
+- Blue Slip edits another tool's settings file. A mistake there could break the agent, so the edit is shown first and
+  checked before it's written (0037), and the file is left alone when it can't be read safely.
 - With `--yes`, every agent found gets its hook. A script that wants Blue Slip without hooks can't say so yet.
 - A no isn't remembered: install asks again each time it runs, which also catches a hook that's gone missing.
 - `blueslip uninstall` removes the hooks along with the rest (0036).
