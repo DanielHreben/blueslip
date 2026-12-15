@@ -22,22 +22,26 @@ func newCopy(t *testing.T) *copyHarness {
 	t.Helper()
 	h := newHarness(t, config.Enforce, "exit 0")
 	root := filepath.Dir(h.called)
-	os.WriteFile(h.env.Self, []byte("#!/bin/sh\n"), 0o755)
-	bin, real := filepath.Join(root, "bin"), filepath.Join(root, "real")
-	os.MkdirAll(bin, 0o755)
-	os.MkdirAll(real, 0o755)
-	c := &copyHarness{harness: h, link: filepath.Join(bin, "ssh"), real: real}
+	writeFile(t, h.env.Self, []byte("#!/bin/sh\n"), permExecutable)
+	bin, realDir := filepath.Join(root, "bin"), filepath.Join(root, "real")
+	mkdirAll(t, bin, permDir)
+	mkdirAll(t, realDir, permDir)
+	c := &copyHarness{harness: h, link: filepath.Join(bin, "ssh"), real: realDir}
 	if err := os.Symlink(h.env.Self, c.link); err != nil {
 		t.Fatal(err)
 	}
 	for _, n := range []string{"scp", "sftp"} {
-		os.WriteFile(filepath.Join(real, n), []byte("#!/bin/sh\necho \"depth=$BLUESLIP_DEPTH $*\" >> "+h.called+"\nexit 3\n"), 0o755)
-		os.Symlink(h.env.Self, filepath.Join(bin, n)) // Blue Slip's own link: never the real one
+		script := "#!/bin/sh\necho \"depth=$BLUESLIP_DEPTH $*\" >> " + h.called + "\nexit 3\n"
+		writeFile(t, filepath.Join(realDir, n), []byte(script), permExecutable)
+		// Blue Slip's own link: never the real one
+		if err := os.Symlink(h.env.Self, filepath.Join(bin, n)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	getenv := h.env.Getenv
 	h.env.Getenv = func(k string) string {
 		if k == "PATH" {
-			return bin + ":" + real + ":/usr/bin:/bin"
+			return bin + ":" + realDir + ":/usr/bin:/bin"
 		}
 		return getenv(k)
 	}
@@ -45,14 +49,13 @@ func newCopy(t *testing.T) *copyHarness {
 }
 
 func (c *copyHarness) calls() string {
-	b, _ := os.ReadFile(c.called)
-	return strings.TrimSpace(string(b))
+	return strings.TrimSpace(string(readFile(c.t, c.called)))
 }
 
 func TestCopyRunsRealProgramWithBlueslipSSH(t *testing.T) {
 	for _, name := range []string{"scp", "sftp"} {
 		c := newCopy(t)
-		code := Copy(c.env, name, []string{"-q", "files/me.pub", "server:.ssh/x"})
+		code := Copy(&c.env, name, []string{"-q", "files/me.pub", "server:.ssh/x"})
 		if code != 3 {
 			t.Fatalf("%s: exit %d: %s", name, code, c.err)
 		}
@@ -64,15 +67,15 @@ func TestCopyRunsRealProgramWithBlueslipSSH(t *testing.T) {
 
 func TestCopyRefusesOwnProgram(t *testing.T) {
 	for _, args := range [][]string{
-		{"-S", "/usr/bin/ssh", "a", "b:c"},
-		{"-rS/usr/bin/ssh", "a", "b:c"},
-		{"-qS", "x", "a", "b:c"},
-		{"-s", "-S", "/usr/bin/ssh", "a", "b:c"},
-		{"-B", "-S", "/usr/bin/ssh", "a", "b:c"},
-		{"-R", "-S", "/usr/bin/ssh", "a", "b:c"},
+		{"-S", usrBinSSH, "a", remoteDst},
+		{"-rS/usr/bin/ssh", "a", remoteDst},
+		{"-qS", "x", "a", remoteDst},
+		{"-s", "-S", usrBinSSH, "a", remoteDst},
+		{"-B", "-S", usrBinSSH, "a", remoteDst},
+		{"-R", "-S", usrBinSSH, "a", remoteDst},
 	} { // scp's -s, -B, -R take no value
 		c := newCopy(t)
-		if code := Copy(c.env, "scp", args); code != 83 {
+		if code := Copy(&c.env, "scp", args); code != 83 {
 			t.Errorf("%v: exit %d", args, code)
 		}
 		if c.calls() != "" {
@@ -86,15 +89,15 @@ func TestCopyRefusesOwnProgram(t *testing.T) {
 
 func TestCopyIgnoresSInValuesAndOperands(t *testing.T) {
 	c := newCopy(t)
-	if code := Copy(c.env, "scp", []string{"-i", "-S", "-o", "User=S", "a-S", "b:-S"}); code != 3 {
+	if code := Copy(&c.env, "scp", []string{"-i", "-S", "-o", "User=S", "a-S", "b:-S"}); code != 3 {
 		t.Fatalf("exit %d: %s", code, c.err)
 	}
 }
 
 func TestCopyWithoutSSHLinkIsSetupError(t *testing.T) {
 	c := newCopy(t)
-	os.Remove(c.link)
-	if code := Copy(c.env, "scp", []string{"a", "b:c"}); code != 83 || c.calls() != "" {
+	remove(t, c.link)
+	if code := Copy(&c.env, "scp", []string{"a", remoteDst}); code != 83 || c.calls() != "" {
 		t.Fatalf("exit %d, ran %q", code, c.calls())
 	}
 }
@@ -102,10 +105,10 @@ func TestCopyWithoutSSHLinkIsSetupError(t *testing.T) {
 func TestCopySFTPValueFlags(t *testing.T) {
 	c := newCopy(t)
 	// in sftp, -B, -R and -s take a value
-	if code := Copy(c.env, "sftp", []string{"-B", "-S", "-R", "-S", "-s", "-S", "host"}); code != 3 {
+	if code := Copy(&c.env, "sftp", []string{"-B", "-S", "-R", "-S", "-s", "-S", hostName}); code != 3 {
 		t.Fatalf("exit %d: %s", code, c.err)
 	}
-	if code := Copy(c.env, "sftp", []string{"-B", "1", "-S", "/usr/bin/ssh", "host"}); code != 83 {
+	if code := Copy(&c.env, "sftp", []string{"-B", "1", "-S", usrBinSSH, hostName}); code != 83 {
 		t.Fatalf("own -S after -B: exit %d", code)
 	}
 }

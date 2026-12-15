@@ -45,8 +45,8 @@ func matches(p Proc, list []string) (string, bool) {
 
 // Classify names the app behind a request (nearest known ancestor) and
 // whether it is the owner typing in a terminal.
-func Classify(anc []Proc, hasTTY bool, agentApps, terminalApps []string) (app string, ownerTerminal bool) {
-	app = "unknown"
+func Classify(anc []Proc, hasTTY bool, agentApps, terminalApps []string) (string, bool) {
+	app := "unknown"
 	var sawTerm, sawAgent bool
 	for _, p := range anc {
 		if n, ok := matches(p, agentApps); ok {

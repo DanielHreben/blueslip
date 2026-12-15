@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,7 +22,7 @@ func (b backendOK) Health(context.Context) ([]string, error) {
 	if b.err != nil {
 		return nil, b.err
 	}
-	return []string{"work-key"}, nil
+	return []string{keyName}, nil
 }
 
 type notifierErr struct{ err error }
@@ -42,14 +41,14 @@ func newSetup(t *testing.T) *setupWorld {
 	t.Helper()
 	te := newEnv(t)
 	w := &setupWorld{env: te.env}
-	w.home, _ = filepath.EvalSymlinks(t.TempDir())
+	w.home = realTempDir(t)
 	w.self = filepath.Join(w.home, "go", "bin", "blueslip")
 	w.realDir = filepath.Join(w.home, "real")
 	for _, p := range []string{w.self, filepath.Join(w.realDir, "ssh"), filepath.Join(w.realDir, "ssh-keygen")} {
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755)
+		mustMkdirAll(t, filepath.Dir(p), 0o755)
+		mustWriteExecutable(t, p, "#!/bin/sh\n")
 	}
-	os.MkdirAll(filepath.Join(w.home, ".ssh"), 0o700)
+	mustMkdirAll(t, filepath.Join(w.home, ".ssh"), 0o700)
 	vars := map[string]string{
 		"HOME":              w.home,
 		"PATH":              filepath.Join(w.home, ".local", "bin") + ":" + w.realDir,
@@ -66,22 +65,22 @@ func newSetup(t *testing.T) *setupWorld {
 }
 
 // withNotifier puts a fake blueslip-notify next to the fake blueslip.
-func (w *setupWorld) withNotifier() *setupWorld {
-	os.WriteFile(filepath.Join(filepath.Dir(w.self), "blueslip-notify"), []byte("n"), 0o755)
+func (w *setupWorld) withNotifier(t *testing.T) *setupWorld {
+	t.Helper()
+	mustWriteExecutable(t, filepath.Join(filepath.Dir(w.self), "blueslip-notify"), "n")
 	return w
 }
 
 func (w *setupWorld) gitGet(t *testing.T, key string) string {
-	cmd := exec.Command("git", "config", "--global", "--get", key)
-	cmd.Env = append(os.Environ(), "HOME="+w.home, "GIT_CONFIG_GLOBAL="+filepath.Join(w.home, ".gitconfig"))
-	out, _ := cmd.Output()
-	return strings.TrimSpace(string(out))
+	t.Helper()
+	env := append(os.Environ(), "HOME="+w.home, "GIT_CONFIG_GLOBAL="+filepath.Join(w.home, ".gitconfig"))
+	return strings.TrimSpace(gitOutput(t, env, "config", "--global", "--get", key))
 }
 
 func TestInstallAsksAndApplies(t *testing.T) {
-	w := newSetup(t).withNotifier()
+	w := newSetup(t).withNotifier(t)
 	var out bytes.Buffer
-	code := Install(w.env, nil, strings.NewReader("y\n"), &out)
+	code := Install(&w.env, nil, strings.NewReader("y\n"), &out)
 	if code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
@@ -105,28 +104,28 @@ func TestInstallAsksAndApplies(t *testing.T) {
 func TestInstallDeclined(t *testing.T) {
 	w := newSetup(t)
 	var out bytes.Buffer
-	if code := Install(w.env, nil, strings.NewReader("n\n"), &out); code != 1 {
+	if code := Install(&w.env, nil, strings.NewReader("n\n"), &out); code != 1 {
 		t.Fatalf("exit %d", code)
 	}
 	if _, err := os.Lstat(filepath.Join(w.home, ".local", "bin", "ssh")); !os.IsNotExist(err) {
-		t.Errorf("link made")
+		t.Error("link made")
 	}
 	if w.gitGet(t, "core.sshCommand") != "" {
-		t.Errorf("git changed")
+		t.Error("git changed")
 	}
 }
 
 func TestInstallRefusesForeignFile(t *testing.T) {
 	w := newSetup(t)
 	bin := filepath.Join(w.home, ".local", "bin")
-	os.MkdirAll(bin, 0o755)
-	os.WriteFile(filepath.Join(bin, "ssh"), []byte("mine"), 0o755)
+	mustMkdirAll(t, bin, 0o755)
+	mustWriteExecutable(t, filepath.Join(bin, "ssh"), "mine")
 	var out bytes.Buffer
-	if code := Install(w.env, []string{"--yes"}, strings.NewReader(""), &out); code != 1 {
+	if code := Install(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 1 {
 		t.Fatalf("exit %d", code)
 	}
-	if b, _ := os.ReadFile(filepath.Join(bin, "ssh")); string(b) != "mine" {
-		t.Errorf("overwritten")
+	if mustRead(t, filepath.Join(bin, "ssh")) != "mine" {
+		t.Error("overwritten")
 	}
 	if !strings.Contains(out.String(), filepath.Join(bin, "ssh")) {
 		t.Errorf("doesn't name the file:\n%s", out.String())
@@ -134,10 +133,10 @@ func TestInstallRefusesForeignFile(t *testing.T) {
 }
 
 func TestDoctorAllOK(t *testing.T) {
-	w := newSetup(t).withNotifier()
-	Install(w.env, []string{"--yes"}, strings.NewReader(""), &bytes.Buffer{})
+	w := newSetup(t).withNotifier(t)
+	Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
 	var out bytes.Buffer
-	if code := Doctor(w.env, &out); code != 0 {
+	if code := Doctor(&w.env, &out); code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
 	if strings.Contains(out.String(), "FAIL") {
@@ -146,24 +145,32 @@ func TestDoctorAllOK(t *testing.T) {
 }
 
 func TestDoctorReportsEachFault(t *testing.T) {
-	cases := map[string]func(w *setupWorld){
-		"config":    func(w *setupWorld) { w.env.CfgErr = errors.New("mode \"x\" is bad") },
-		"PATH":      func(w *setupWorld) { os.Remove(filepath.Join(w.home, ".local", "bin", "ssh")) },
-		"scp, sftp": func(w *setupWorld) { os.Remove(filepath.Join(w.home, ".local", "bin", "sftp")) },
-		"git": func(w *setupWorld) {
-			exec.Command("git", "config", "--file", filepath.Join(w.home, ".gitconfig"), "--unset", "core.sshCommand").Run()
+	home := func(w *setupWorld, parts ...string) string {
+		return filepath.Join(append([]string{w.home}, parts...)...)
+	}
+	cases := map[string]func(w *setupWorld) error{
+		"config":    func(w *setupWorld) error { w.env.CfgErr = errors.New("mode \"x\" is bad"); return nil },
+		"PATH":      func(w *setupWorld) error { return os.Remove(home(w, ".local", "bin", "ssh")) },
+		"scp, sftp": func(w *setupWorld) error { return os.Remove(home(w, ".local", "bin", "sftp")) },
+		"git": func(w *setupWorld) error {
+			return gitCommand(nil, "config", "--file", home(w, ".gitconfig"), "--unset", "core.sshCommand").Run()
 		},
-		"real binaries": func(w *setupWorld) { os.Remove(filepath.Join(w.realDir, "ssh-keygen")) },
-		"back-end":      func(w *setupWorld) { w.env.Backend = backendOK{err: errors.New("no answer")} },
-		"store, log":    func(w *setupWorld) { w.env.Store = nil },
-		"notices":       func(w *setupWorld) { w.env.Notifier = notifierErr{err: errors.New("osascript failed")} },
+		"real binaries": func(w *setupWorld) error { return os.Remove(filepath.Join(w.realDir, "ssh-keygen")) },
+		"back-end":      func(w *setupWorld) error { w.env.Backend = backendOK{err: errors.New("no answer")}; return nil },
+		"store, log":    func(w *setupWorld) error { w.env.Store = nil; return nil },
+		"notices": func(w *setupWorld) error {
+			w.env.Notifier = notifierErr{err: errors.New("osascript failed")}
+			return nil
+		},
 	}
 	for name, breakIt := range cases {
-		w := newSetup(t).withNotifier()
-		Install(w.env, []string{"--yes"}, strings.NewReader(""), &bytes.Buffer{})
-		breakIt(w)
+		w := newSetup(t).withNotifier(t)
+		Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
+		if err := breakIt(w); err != nil {
+			t.Fatal(err)
+		}
 		var out bytes.Buffer
-		if code := Doctor(w.env, &out); code != 1 {
+		if code := Doctor(&w.env, &out); code != 1 {
 			t.Errorf("%s: exit %d", name, code)
 		}
 		found := false
@@ -180,13 +187,14 @@ func TestDoctorReportsEachFault(t *testing.T) {
 
 func TestInstallBuildsTheApp(t *testing.T) {
 	w := newSetup(t)
-	os.WriteFile(filepath.Join(filepath.Dir(w.self), "blueslip-notify"), []byte("notifier"), 0o755)
+	mustWriteExecutable(t, filepath.Join(filepath.Dir(w.self), "blueslip-notify"), "notifier")
 	var out bytes.Buffer
-	if code := Install(w.env, []string{"--yes"}, strings.NewReader(""), &out); code != 0 {
+	if code := Install(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
 	app := filepath.Join(w.home, "Applications", "BlueSlip.app")
-	if b, err := os.ReadFile(filepath.Join(app, "Contents", "MacOS", "blueslip-notify")); err != nil || string(b) != "notifier" {
+	notifierCopy := filepath.Join(app, "Contents", "MacOS", "blueslip-notify")
+	if b, err := readFile(notifierCopy); err != nil || string(b) != "notifier" {
 		t.Fatalf("app binary: %q %v\n%s", b, err, out.String())
 	}
 	if !strings.Contains(out.String(), "build "+app) {
@@ -197,18 +205,19 @@ func TestInstallBuildsTheApp(t *testing.T) {
 func TestInstallWithoutNotifierSaysHow(t *testing.T) {
 	w := newSetup(t)
 	var out bytes.Buffer
-	if code := Install(w.env, []string{"--yes"}, strings.NewReader(""), &out); code != 1 || !strings.Contains(out.String(), "cmd/blueslip-notify") {
+	code := Install(&w.env, []string{flagYes}, strings.NewReader(""), &out)
+	if code != 1 || !strings.Contains(out.String(), "cmd/blueslip-notify") {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
 }
 
 func TestDoctorReportsMissingApp(t *testing.T) {
 	w := newSetup(t)
-	os.WriteFile(filepath.Join(filepath.Dir(w.self), "blueslip-notify"), []byte("n"), 0o755)
-	Install(w.env, []string{"--yes"}, strings.NewReader(""), &bytes.Buffer{})
-	os.RemoveAll(filepath.Join(w.home, "Applications", "BlueSlip.app"))
+	mustWriteExecutable(t, filepath.Join(filepath.Dir(w.self), "blueslip-notify"), "n")
+	Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
+	mustRemoveAll(t, filepath.Join(w.home, "Applications", "BlueSlip.app"))
 	var out bytes.Buffer
-	if code := Doctor(w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL BlueSlip.app") {
+	if code := Doctor(&w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL BlueSlip.app") {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
 }
@@ -216,11 +225,12 @@ func TestDoctorReportsMissingApp(t *testing.T) {
 func TestDoctorGitNeedsTheRightLinks(t *testing.T) {
 	// Any link reaches blueslip, but only blueslip-sign signs and only ssh connects.
 	for key, link := range map[string]string{"gpg.ssh.program": "blueslip", "core.sshCommand": "blueslip-sign"} {
-		w := newSetup(t).withNotifier()
-		Install(w.env, []string{"--yes"}, strings.NewReader(""), &bytes.Buffer{})
-		exec.Command("git", "config", "--file", filepath.Join(w.home, ".gitconfig"), key, filepath.Join(w.home, ".local", "bin", link)).Run()
+		w := newSetup(t).withNotifier(t)
+		Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
+		gitconfig := filepath.Join(w.home, ".gitconfig")
+		mustGit(t, nil, "config", "--file", gitconfig, key, filepath.Join(w.home, ".local", "bin", link))
 		var out bytes.Buffer
-		if code := Doctor(w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL git") {
+		if code := Doctor(&w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL git") {
 			t.Errorf("%s → %s: exit %d:\n%s", key, link, code, out.String())
 		}
 	}

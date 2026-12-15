@@ -37,6 +37,12 @@ type Env struct {
 	Env      []string     // the real program's environment (nil: this process's)
 }
 
+// noneValue is the config and ssh word for "no agent", "no notifier" and "no control path".
+const noneValue = "none"
+
+// marksDirPerm is the mode of the folder holding mark files.
+const marksDirPerm os.FileMode = 0o700
+
 // NewEnv builds the real Env. Failures become CfgErr, never a panic.
 func NewEnv(version string) Env {
 	paths := config.DefaultPaths()
@@ -46,24 +52,15 @@ func NewEnv(version string) Env {
 		errs = append(errs, err)
 	}
 	e := Env{
-		Cfg: cfg, Paths: paths, Notifier: notify.NewMacOS(), Proc: procinfo.New(),
+		Cfg: cfg, Paths: paths, Notifier: notifierFor(cfg.Notifier, paths.Log), Proc: procinfo.New(),
 		Now: time.Now, Stderr: os.Stderr, Getenv: os.Getenv, Version: version, PPID: os.Getppid(),
-	}
-	switch cfg.Notifier {
-	case "none":
-		e.Notifier = notify.NewNone()
-	case "macos":
-		home, _ := os.UserHomeDir()
-		if app := filepath.Join(home, "Applications", "BlueSlip.app"); fileExists(filepath.Join(app, "Contents", "MacOS", "blueslip-notify")) {
-			e.Notifier = notify.NewApp(app, paths.Log)
-		}
 	}
 	if st, err := store.NewFiles(paths.Reasons, paths.Log); err != nil {
 		errs = append(errs, err)
 	} else {
 		e.Store = st
 	}
-	if err := os.MkdirAll(paths.Marks, 0o700); err != nil {
+	if err := os.MkdirAll(paths.Marks, marksDirPerm); err != nil {
 		errs = append(errs, fmt.Errorf("can't create %s: %w", paths.Marks, err))
 	}
 	switch cfg.Backend {
@@ -73,9 +70,38 @@ func NewEnv(version string) Env {
 		errs = append(errs, fmt.Errorf("unknown back-end %q (only bitwarden for now)", cfg.Backend))
 		e.Backend = backend.NewBitwarden(cfg.BitwardenSocket)
 	}
+	errs = append(errs, e.locate()...)
+	e.CfgErr = errors.Join(errs...)
+	return e
+}
+
+// notifierFor picks the notifier the config names: the BlueSlip app's if it's
+// installed, else the plain macOS one.
+func notifierFor(name, logPath string) notify.Notifier {
+	switch name {
+	case noneValue:
+		return notify.NewNone()
+	case "macos":
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return notify.NewMacOS()
+		}
+		app := filepath.Join(home, "Applications", "BlueSlip.app")
+		if fileExists(filepath.Join(app, "Contents", "MacOS", "blueslip-notify")) {
+			return notify.NewApp(app, logPath)
+		}
+		return notify.NewMacOS()
+	default:
+		return notify.NewMacOS()
+	}
+}
+
+// locate fills in this binary's path and the working folder, returning what went wrong.
+func (e *Env) locate() []error {
+	var errs []error
 	if self, err := os.Executable(); err == nil {
-		if real, err := filepath.EvalSymlinks(self); err == nil {
-			self = real // LocalCommand must call "blueslip", not the ssh link
+		if resolved, evalErr := filepath.EvalSymlinks(self); evalErr == nil {
+			self = resolved // LocalCommand must call "blueslip", not the ssh link
 		}
 		e.Self = self
 	} else {
@@ -86,8 +112,7 @@ func NewEnv(version string) Env {
 	} else {
 		errs = append(errs, err)
 	}
-	e.CfgErr = errors.Join(errs...)
-	return e
+	return errs
 }
 
 func fileExists(p string) bool {

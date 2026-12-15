@@ -3,9 +3,12 @@
 package testagent
 
 import (
+	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -21,10 +24,16 @@ import (
 type Mode int
 
 const (
+	// Approve signs every request.
 	Approve Mode = iota
+	// Refuse fails every sign request.
 	Refuse
+	// Hang never answers a sign request.
 	Hang
 )
+
+// pubFileMode is the permission of the public key file.
+const pubFileMode = 0o600
 
 // Agent is a running test agent.
 type Agent struct {
@@ -52,65 +61,101 @@ func (g *gated) Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error) {
 func (g *gated) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.SignatureFlags) (*ssh.Signature, error) {
 	g.a.signs.Add(1)
 	switch g.mode {
+	case Approve:
+		sig, err := g.ExtendedAgent.SignWithFlags(key, data, flags)
+		if err != nil {
+			return nil, fmt.Errorf("sign: %w", err)
+		}
+		return sig, nil
 	case Refuse:
 		return nil, errors.New("refused")
 	case Hang:
 		<-g.stop
 		return nil, errors.New("stopped")
 	}
-	return g.ExtendedAgent.SignWithFlags(key, data, flags)
+	return nil, errors.New("unknown mode")
 }
 
 // Start runs an agent with one fresh ed25519 key until the test ends. The
 // socket lives under /tmp to stay within the Unix socket path limit.
-func Start(t testing.TB, mode Mode) *Agent {
-	t.Helper()
+func Start(tb testing.TB, mode Mode) *Agent {
+	tb.Helper()
+	sshPub, kr := newKeyring(tb)
+	// t.TempDir() is too long here: macOS temp paths overflow the Unix socket path limit.
+	dir, err := os.MkdirTemp("/tmp", "ta") //nolint:usetesting // see the comment above
+	if err != nil {
+		tb.Fatal(err)
+	}
+	a := &Agent{Socket: filepath.Join(dir, "a.sock"), Pub: sshPub, PubFile: filepath.Join(dir, "key.pub")}
+	authorized := ssh.MarshalAuthorizedKey(sshPub)
+	line := append(bytes.TrimSuffix(authorized, []byte("\n")), []byte(" test-key\n")...)
+	if err = os.WriteFile(a.PubFile, line, pubFileMode); err != nil {
+		tb.Fatal(err)
+	}
+	var lc net.ListenConfig
+	l, err := lc.Listen(context.Background(), "unix", a.Socket)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	stop := make(chan struct{})
+	g := &gated{ExtendedAgent: kr, a: a, mode: mode, stop: stop}
+	var wg sync.WaitGroup
+	tb.Cleanup(func() {
+		close(stop)
+		if err := l.Close(); err != nil {
+			tb.Error(err)
+		}
+		wg.Wait()
+		if err := os.RemoveAll(dir); err != nil {
+			tb.Error(err)
+		}
+	})
+	wg.Go(func() { accept(l, g, &wg) })
+	return a
+}
+
+// closeConn closes c; it may already be closed by the other side or by stop, and nothing depends on the result.
+func closeConn(c net.Conn) {
+	c.Close() //nolint:errcheck,gosec,revive // see above
+}
+
+// newKeyring makes a keyring holding one fresh ed25519 key, comment "test-key".
+func newKeyring(tb testing.TB) (ssh.PublicKey, agent.ExtendedAgent) {
+	tb.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
 	kr := agent.NewKeyring()
-	if err := kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "test-key"}); err != nil {
-		t.Fatal(err)
+	if err = kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "test-key"}); err != nil {
+		tb.Fatal(err)
 	}
 	sshPub, err := ssh.NewPublicKey(pub)
 	if err != nil {
-		t.Fatal(err)
+		tb.Fatal(err)
 	}
-	dir, err := os.MkdirTemp("/tmp", "ta")
-	if err != nil {
-		t.Fatal(err)
+	ext, ok := kr.(agent.ExtendedAgent)
+	if !ok {
+		tb.Fatal("keyring is not an extended agent")
 	}
-	a := &Agent{Socket: filepath.Join(dir, "a.sock"), Pub: sshPub, PubFile: filepath.Join(dir, "key.pub")}
-	line := append(ssh.MarshalAuthorizedKey(sshPub)[:len(ssh.MarshalAuthorizedKey(sshPub))-1], []byte(" test-key\n")...)
-	if err := os.WriteFile(a.PubFile, line, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	l, err := net.Listen("unix", a.Socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-	stop := make(chan struct{})
-	g := &gated{ExtendedAgent: kr.(agent.ExtendedAgent), a: a, mode: mode, stop: stop}
-	var wg sync.WaitGroup
-	t.Cleanup(func() {
-		close(stop)
-		l.Close()
-		wg.Wait()
-		os.RemoveAll(dir)
-	})
-	wg.Go(func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			wg.Go(func() {
-				go func() { <-stop; c.Close() }()
-				agent.ServeAgent(g, c)
-				c.Close()
-			})
+	return sshPub, ext
+}
+
+// accept serves each connection on l until l closes. Every goroutine it starts is in wg.
+func accept(l net.Listener, g *gated, wg *sync.WaitGroup) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
 		}
-	})
-	return a
+		wg.Go(func() {
+			wg.Go(func() {
+				<-g.stop
+				closeConn(c)
+			})
+			// ServeAgent ends with an error whenever the client hangs up, which is how every connection ends.
+			agent.ServeAgent(g, c) //nolint:errcheck,gosec // see the comment above
+			closeConn(c)
+		})
+	}
 }

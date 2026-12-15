@@ -5,6 +5,7 @@ package appbundle
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -23,7 +24,14 @@ const Executable = "blueslip-notify"
 //go:embed blueslip.icns
 var icon []byte
 
-const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+const lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/" +
+	"LaunchServices.framework/Support/lsregister"
+
+const (
+	dirMode    = 0o750 // the app is the owner's own, in ~/Applications
+	dataMode   = 0o600
+	binaryMode = 0o755
+)
 
 // Builder builds the bundle. Run runs an external command (codesign,
 // lsregister); tests replace it.
@@ -47,24 +55,7 @@ func (b Builder) Build(app, notifier, version string) error {
 	if !b.AllowTemp && isTemp(app) {
 		return fmt.Errorf("%s is in a temporary folder: macOS won't allow its notifications; use ~/Applications", app)
 	}
-	if err := os.RemoveAll(app); err != nil {
-		return err
-	}
-	macos := filepath.Join(app, "Contents", "MacOS")
-	if err := os.MkdirAll(macos, 0o755); err != nil {
-		return err
-	}
-	if err := copyFile(notifier, filepath.Join(macos, Executable)); err != nil {
-		return err
-	}
-	res := filepath.Join(app, "Contents", "Resources")
-	if err := os.MkdirAll(res, 0o755); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(res, "blueslip.icns"), icon, 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(infoPlist(version)), 0o644); err != nil {
+	if err := writeBundle(app, notifier, version); err != nil {
 		return err
 	}
 	if err := b.Run("codesign", "--force", "--sign", "-", app); err != nil {
@@ -76,21 +67,54 @@ func (b Builder) Build(app, notifier, version string) error {
 	return nil
 }
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from)
-	if err != nil {
+// writeBundle lays out the files of the bundle, replacing any old one.
+func writeBundle(app, notifier, version string) error {
+	if err := os.RemoveAll(app); err != nil {
+		return fmt.Errorf("can't remove the old %s: %w", app, err)
+	}
+	macos := filepath.Join(app, "Contents", "MacOS")
+	if err := os.MkdirAll(macos, dirMode); err != nil {
+		return fmt.Errorf("can't create %s: %w", macos, err)
+	}
+	if err := copyFile(notifier, filepath.Join(macos, Executable)); err != nil {
 		return err
 	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	res := filepath.Join(app, "Contents", "Resources")
+	if err := os.MkdirAll(res, dirMode); err != nil {
+		return fmt.Errorf("can't create %s: %w", res, err)
+	}
+	iconPath := filepath.Join(res, "blueslip.icns")
+	if err := os.WriteFile(iconPath, icon, dataMode); err != nil {
+		return fmt.Errorf("can't write %s: %w", iconPath, err)
+	}
+	plistPath := filepath.Join(app, "Contents", "Info.plist")
+	if err := os.WriteFile(plistPath, []byte(infoPlist(version)), dataMode); err != nil {
+		return fmt.Errorf("can't write %s: %w", plistPath, err)
+	}
+	return nil
+}
+
+// discard drops the error of a best-effort step.
+func discard(error) {}
+
+func copyFile(from, to string) error {
+	in, err := os.Open(from) //nolint:gosec // G304: copying the notifier binary the caller names is the point
 	if err != nil {
-		return err
+		return fmt.Errorf("can't open %s: %w", from, err)
+	}
+	defer func() { discard(in.Close()) }() // read-only: a failed close loses nothing
+	const flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
+	out, err := os.OpenFile(to, flags, binaryMode) //nolint:gosec // G304: a path inside the bundle being built
+	if err != nil {
+		return fmt.Errorf("can't create %s: %w", to, err)
 	}
 	if _, err := io.Copy(out, in); err != nil {
-		out.Close()
-		return err
+		return fmt.Errorf("can't copy %s to %s: %w", from, to, errors.Join(err, out.Close()))
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return fmt.Errorf("can't write %s: %w", to, err)
+	}
+	return nil
 }
 
 func infoPlist(version string) string {

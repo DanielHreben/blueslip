@@ -11,6 +11,9 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 )
 
+// defaultListTimeout bounds a key listing when the caller sets no deadline.
+const defaultListTimeout = 2 * time.Second
+
 type bitwarden struct{ socket string }
 
 // NewBitwarden returns the Bitwarden SSH agent back-end. It speaks the plain
@@ -28,25 +31,6 @@ func canon(p string) string {
 
 func (b bitwarden) Owns(socket string) bool {
 	return socket != "" && canon(socket) == canon(b.socket)
-}
-
-func (b bitwarden) list(ctx context.Context) ([]*agent.Key, error) {
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", b.socket)
-	if err != nil {
-		return nil, fmt.Errorf("key agent at %s doesn't answer: %w", b.socket, err)
-	}
-	defer c.Close()
-	if dl, ok := ctx.Deadline(); ok {
-		c.SetDeadline(dl)
-	} else {
-		c.SetDeadline(time.Now().Add(2 * time.Second))
-	}
-	keys, err := agent.NewClient(c).List()
-	if err != nil {
-		return nil, fmt.Errorf("key agent at %s: %w", b.socket, err)
-	}
-	return keys, nil
 }
 
 func (b bitwarden) KeyName(ctx context.Context, fingerprint string) (string, error) {
@@ -72,4 +56,25 @@ func (b bitwarden) Health(ctx context.Context) ([]string, error) {
 		names = append(names, k.Comment)
 	}
 	return names, nil
+}
+
+func (b bitwarden) list(ctx context.Context) ([]*agent.Key, error) {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, "unix", b.socket)
+	if err != nil {
+		return nil, fmt.Errorf("key agent at %s doesn't answer: %w", b.socket, err)
+	}
+	defer c.Close() //nolint:errcheck // read-only conversation: a failed close loses nothing
+	dl, ok := ctx.Deadline()
+	if !ok {
+		dl = time.Now().Add(defaultListTimeout)
+	}
+	if err = c.SetDeadline(dl); err != nil {
+		return nil, fmt.Errorf("key agent at %s: %w", b.socket, err)
+	}
+	keys, err := agent.NewClient(c).List()
+	if err != nil {
+		return nil, fmt.Errorf("key agent at %s: %w", b.socket, err)
+	}
+	return keys, nil
 }

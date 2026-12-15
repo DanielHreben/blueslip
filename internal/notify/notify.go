@@ -23,10 +23,15 @@ type Request struct {
 	Signing                                   bool
 }
 
-const maxCommand = 120
+const (
+	maxCommand = 120
+	splitParts = 2 // the first path element and the rest
+)
 
 // Notice lays a request out: the key and where it goes, then who asks from
 // where, then why and the command.
+//
+//nolint:gocritic // hugeParam: callers pass a Request by value, and other packages use this exported signature
 func Notice(r Request) Notification {
 	target := r.Target
 	if r.Signing {
@@ -55,7 +60,7 @@ func ShortFolder(p string) string {
 	}
 	const wt = "/.claude/worktrees/"
 	if before, after, ok := strings.Cut(p, wt); ok {
-		return filepath.Base(before) + "/" + strings.SplitN(after, "/", 2)[0]
+		return filepath.Base(before) + "/" + strings.SplitN(after, "/", splitParts)[0]
 	}
 	return filepath.Base(p)
 }

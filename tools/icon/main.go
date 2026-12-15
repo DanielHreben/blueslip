@@ -3,6 +3,8 @@
 // Draws Blue Slip's app icon: a pale-blue paper slip, tilted a little, with
 // three lines of text and a red rubber stamp over its lower-right corner, on a blue
 // rounded square, at 1024 px. Make the .icns with tools/icon/make.sh.
+//
+//nolint:cyclop,funlen,mnd // a one-off drawing script: every number is a pixel measurement of the artwork
 package main
 
 import (
@@ -20,8 +22,8 @@ type rgb [3]float64
 // coverage of pixel (x, y) by shape, with 4x4 samples per pixel.
 func coverage(x, y int, in func(fx, fy float64) bool) float64 {
 	n := 0
-	for i := 0; i < 4; i++ {
-		for j := 0; j < 4; j++ {
+	for i := range 4 {
+		for j := range 4 {
 			if in(float64(x)+(float64(i)+0.5)/4, float64(y)+(float64(j)+0.5)/4) {
 				n++
 			}
@@ -50,7 +52,7 @@ func segment(x, y, x1, y1, x2, y2, w float64) bool {
 // ink is smooth value noise in 0..1, for patchy stamp ink.
 func ink(x, y float64) float64 {
 	hash := func(i, j int) float64 {
-		h := uint32(i)*374761393 + uint32(j)*668265263
+		h := uint32(i)*374761393 + uint32(j)*668265263 //nolint:gosec // wrapping is the point of a hash
 		h = (h ^ h>>13) * 1274126177
 		return float64(h^h>>16) / float64(^uint32(0))
 	}
@@ -141,10 +143,10 @@ func main() {
 
 	top, bottom := rgb{0x3b, 0x82, 0xf6}, rgb{0x1e, 0x3a, 0x8a} // blue, top to bottom
 	paper, text, red := rgb{0xe0, 0xf2, 0xfe}, rgb{0x1e, 0x3a, 0x8a}, rgb{0xd6, 0x28, 0x28}
-	for y := 0; y < size; y++ {
+	for y := range size {
 		t := math.Max(0, math.Min(1, (float64(y)-m)/(size-2*m)))
 		bg := mix(top, bottom, t)
-		for x := 0; x < size; x++ {
+		for x := range size {
 			a := coverage(x, y, body)
 			if a == 0 {
 				continue
@@ -155,12 +157,14 @@ func main() {
 			img.SetNRGBA(x, y, color.NRGBA{uint8(col[0]), uint8(col[1]), uint8(col[2]), uint8(255 * a)})
 		}
 	}
-	f, err := os.Create(os.Args[1])
+	f, err := os.Create(os.Args[1]) //nolint:gosec // the output path is this tool's command-line argument
 	if err != nil {
 		panic(err)
 	}
 	if err := png.Encode(f, img); err != nil {
 		panic(err)
 	}
-	f.Close()
+	if err := f.Close(); err != nil {
+		panic(err)
+	}
 }

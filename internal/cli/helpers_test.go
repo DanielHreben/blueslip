@@ -2,6 +2,9 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -32,22 +35,126 @@ type testEnv struct {
 
 func newEnv(t *testing.T) *testEnv {
 	t.Helper()
-	root, _ := filepath.EvalSymlinks(t.TempDir())
+	root := realTempDir(t)
 	repo := filepath.Join(root, "repo")
-	os.MkdirAll(filepath.Join(repo, "sub"), 0o755)
-	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v %s", err, out)
-	}
+	mustMkdirAll(t, filepath.Join(repo, "sub"), 0o755)
+	mustGit(t, nil, "init", "-q", repo)
 	st, err := store.NewFiles(filepath.Join(root, "reasons"), filepath.Join(root, "log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	te := &testEnv{st: st, err: &bytes.Buffer{}, repo: repo, now: time.Date(2026, 11, 10, 14, 0, 0, 0, time.Local)}
+	te := &testEnv{st: st, err: &bytes.Buffer{}, repo: repo, now: time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)}
 	te.env = wrap.Env{
 		Cfg: config.Defaults(), Store: st, Notifier: notify.NewNone(), Proc: proc{},
 		Now: func() time.Time { return te.now }, Stderr: te.err, Getenv: func(string) string { return "" },
-		Paths: config.Paths{Reasons: filepath.Join(root, "reasons"), Log: filepath.Join(root, "log.jsonl"), Marks: filepath.Join(root, "marks")},
-		Wd:    filepath.Join(repo, "sub"),
+		Paths: config.Paths{
+			Reasons: filepath.Join(root, "reasons"), Log: filepath.Join(root, "log.jsonl"), Marks: filepath.Join(root, "marks"),
+		},
+		Wd: filepath.Join(repo, "sub"),
 	}
 	return te
+}
+
+// Names the tests repeat.
+const (
+	claudeCodeArg = "claude-code"
+	flagKey       = "--key"
+	flagYes       = "--yes"
+	keyName       = "work-key"
+	appClaude     = "claude"
+	reasonDeploy  = "deploy"
+	pushSpec      = "push the spec"
+	verbLodge     = "lodge"
+)
+
+// match is the newest reason for folder, key and target at the test's clock, or nil.
+func (te *testEnv) match(t *testing.T, folder, key, target string) *store.Reason {
+	t.Helper()
+	r, err := te.st.MatchReason(folder, key, target, te.now)
+	if err != nil {
+		t.Fatalf("MatchReason: %v", err)
+	}
+	return r
+}
+
+func (te *testEnv) appendEntry(t *testing.T, e *store.Entry) {
+	t.Helper()
+	if err := te.st.Append(*e); err != nil {
+		t.Fatalf("Append: %v", err)
+	}
+}
+
+func realTempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func mustMkdirAll(t *testing.T, dir string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(dir, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustWriteExecutable(t *testing.T, path, content string) {
+	t.Helper()
+	//nolint:gosec // G306: a fake program must be executable
+	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mustRemoveAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readFile reads a file the test made in a temp folder.
+func readFile(path string) ([]byte, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: the tests read back files they made themselves
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	return b, nil
+}
+
+func mustRead(t *testing.T, path string) string {
+	t.Helper()
+	b, err := readFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// gitCommand is git with test-chosen arguments, which is what these tests run.
+func gitCommand(env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(context.Background(), "git", args...) //nolint:gosec // G204: git in a temp folder
+	cmd.Env = env
+	return cmd
+}
+
+// mustGit runs git, with env (nil: this process's) and fails the test if it does.
+func mustGit(t *testing.T, env []string, args ...string) {
+	t.Helper()
+	if out, err := gitCommand(env, args...).CombinedOutput(); err != nil {
+		t.Fatalf("git %v: %v %s", args, err, out)
+	}
+}
+
+// gitOutput is git's stdout; a git that exits non-zero (a key that isn't set) gives "".
+func gitOutput(t *testing.T, env []string, args ...string) string {
+	t.Helper()
+	out, err := gitCommand(env, args...).Output()
+	var exitErr *exec.ExitError
+	if err != nil && !errors.As(err, &exitErr) {
+		t.Fatal(err)
+	}
+	return string(out)
 }

@@ -6,6 +6,11 @@ import (
 	"time"
 )
 
+const (
+	github  = "github.com"
+	workKey = "work-key"
+)
+
 func TestExitCodes(t *testing.T) {
 	own := map[Outcome]int{NoReason: 80, RefusedOrLocked: 81, TimedOut: 82, SetupError: 83, Escalated: 84}
 	for o, want := range own {
@@ -22,9 +27,12 @@ func TestExitCodes(t *testing.T) {
 }
 
 func TestMessages(t *testing.T) {
-	a := MsgArgs{Key: "work-key", Target: "github.com", Fault: "config broken", Limit: 2 * time.Minute}
+	a := MsgArgs{Key: workKey, Target: github, Fault: "config broken", Limit: 2 * time.Minute}
 	want := map[Outcome][]string{
-		NoReason:        {"no slip lodged", "not a fault", "work-key", "github.com", "blueslip lodge \"<why>\" --key work-key --to github.com"},
+		NoReason: {
+			"no slip lodged", "not a fault", workKey, github,
+			"blueslip lodge \"<why>\" --key work-key --to github.com",
+		},
 		RefusedOrLocked: {"Don't retry", "stop"},
 		TimedOut:        {"Don't retry", "2m0s"},
 		SetupError:      {"config broken", "blueslip doctor"},
@@ -53,15 +61,23 @@ func TestNoReasonRetryLine(t *testing.T) {
 		a          MsgArgs
 		lead, line string
 	}{
-		{MsgArgs{Key: "work-key", Target: "github.com"}, "no slip lodged for work-key → github.com.", `blueslip lodge "<why>" --key work-key --to github.com`},
-		{MsgArgs{Target: "github.com"}, "no slip lodged for github.com.", `blueslip lodge "<why>" --to github.com`},
-		{MsgArgs{Key: "work-key"}, "no slip lodged for work-key.", `blueslip lodge "<why>" --key work-key`},
+		{
+			MsgArgs{Key: workKey, Target: github},
+			"no slip lodged for work-key → github.com.",
+			`blueslip lodge "<why>" --key work-key --to github.com`,
+		},
+		{MsgArgs{Target: github}, "no slip lodged for github.com.", `blueslip lodge "<why>" --to github.com`},
+		{MsgArgs{Key: workKey}, "no slip lodged for work-key.", `blueslip lodge "<why>" --key work-key`},
 		{
 			MsgArgs{Key: "Work key", Target: "/Users/me/Mobile Documents/repo"},
 			"no slip lodged for Work key → /Users/me/Mobile Documents/repo.",
 			`blueslip lodge "<why>" --key 'Work key' --to '/Users/me/Mobile Documents/repo'`,
 		},
-		{MsgArgs{Key: "it's", Target: "github.com"}, "no slip lodged for it's → github.com.", `blueslip lodge "<why>" --key 'it'\''s' --to github.com`},
+		{
+			MsgArgs{Key: "it's", Target: github},
+			"no slip lodged for it's → github.com.",
+			`blueslip lodge "<why>" --key 'it'\''s' --to github.com`,
+		},
 	} {
 		m := Message(NoReason, c.a)
 		if !strings.Contains(m, c.lead) || !strings.HasSuffix(m, c.line) {

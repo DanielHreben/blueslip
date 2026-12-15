@@ -5,6 +5,7 @@ package procinfo
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -23,7 +24,7 @@ func (darwin) Ancestors(pid int) ([]Proc, error) {
 		kp, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
 		if err != nil {
 			if len(out) == 0 {
-				return nil, err
+				return nil, fmt.Errorf("process %d: %w", pid, err)
 			}
 			break
 		}
@@ -74,6 +75,6 @@ func (darwin) HasTTY() bool {
 	if err != nil {
 		return false
 	}
-	f.Close()
+	f.Close() //nolint:errcheck,gosec,revive // the file was only opened to prove a terminal exists
 	return true
 }

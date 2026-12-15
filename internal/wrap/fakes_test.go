@@ -35,7 +35,7 @@ func (n *fakeNotifier) Post(m notify.Notification) error {
 	n.mu.Unlock()
 	return nil
 }
-func (n *fakeNotifier) Test() error { return nil }
+func (*fakeNotifier) Test() error { return nil }
 
 type fakeProc struct {
 	anc []procinfo.Proc
@@ -55,21 +55,30 @@ type harness struct {
 	pubFile  string
 	keyFile  string
 	called   string // file the fake program writes its args to
+	t        *testing.T
 }
 
 // newHarness builds an Env with fakes; the fake real program is a shell script
 // with the given body, which records its args in h.called.
 func newHarness(t *testing.T, mode config.Mode, body string) *harness {
 	t.Helper()
-	root, _ := filepath.EvalSymlinks(t.TempDir())
-	h := &harness{dir: filepath.Join(root, "repo"), sock: filepath.Join(root, "agent.sock"), called: filepath.Join(root, "called")}
-	os.MkdirAll(h.dir, 0o755)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{
+		dir: filepath.Join(root, "repo"), sock: filepath.Join(root, "agent.sock"),
+		called: filepath.Join(root, "called"), t: t,
+	}
+	mkdirAll(t, h.dir, permDir)
 	h.pubFile = filepath.Join(root, "work-key.pub")
-	os.WriteFile(h.pubFile, []byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7fJGZrq5XH8gqwqE1ADQZt1u6t2r2nK3YdZ6eXkX1S work-key\n"), 0o644)
+	writeFile(t, h.pubFile,
+		[]byte("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ7fJGZrq5XH8gqwqE1ADQZt1u6t2r2nK3YdZ6eXkX1S work-key\n"), permFile)
 	h.keyFile = filepath.Join(root, "id_file")
-	os.WriteFile(h.keyFile, []byte("-----BEGIN OPENSSH PRIVATE KEY-----\nnot really\n-----END OPENSSH PRIVATE KEY-----\n"), 0o600)
+	writeFile(t, h.keyFile,
+		[]byte("-----BEGIN OPENSSH PRIVATE KEY-----\nnot really\n-----END OPENSSH PRIVATE KEY-----\n"), permPrivate)
 	fake := filepath.Join(root, "real-program")
-	os.WriteFile(fake, []byte("#!/bin/sh\necho \"$@\" >> "+h.called+"\n"+body+"\n"), 0o755)
+	writeFile(t, fake, []byte("#!/bin/sh\necho \"$@\" >> "+h.called+"\n"+body+"\n"), permExecutable)
 	st, err := store.NewFiles(filepath.Join(root, "reasons"), filepath.Join(root, "log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -80,16 +89,21 @@ func newHarness(t *testing.T, mode config.Mode, body string) *harness {
 	cfg.Mode = mode
 	cfg.RealSSHKeygen, cfg.RealSSH = fake, fake
 	cfg.ApprovalLimit = 2 * time.Second
-	paths := config.Paths{DataDir: root, Reasons: filepath.Join(root, "reasons"), Marks: filepath.Join(root, "marks"), Log: filepath.Join(root, "log.jsonl")}
-	os.MkdirAll(paths.Marks, 0o700)
+	paths := config.Paths{
+		DataDir: root, Reasons: filepath.Join(root, "reasons"),
+		Marks: filepath.Join(root, "marks"), Log: filepath.Join(root, "log.jsonl"),
+	}
+	mkdirAll(t, paths.Marks, permPrivateDir)
 	h.env = Env{
 		Cfg: cfg, Paths: paths, Store: st, Backend: fakeBackend{socket: h.sock}, Notifier: h.notes,
-		Proc:   fakeProc{anc: []procinfo.Proc{{PID: 10, Name: "git", Args: []string{"git", "commit", "-m", "x"}}, {PID: 9, Name: "claude"}}},
+		Proc: fakeProc{anc: []procinfo.Proc{
+			{PID: 10, Name: gitName, Args: []string{gitName, "commit", "-m", "x"}}, {PID: 9, Name: claudeName},
+		}},
 		Now:    time.Now,
 		Stderr: h.err,
 		Getenv: func(k string) string {
 			switch k {
-			case "SSH_AUTH_SOCK":
+			case sockVar:
 				return h.sock
 			case "PATH":
 				return "/usr/bin:/bin"
@@ -105,7 +119,8 @@ func newHarness(t *testing.T, mode config.Mode, body string) *harness {
 func (h *harness) reason(t *testing.T) {
 	t.Helper()
 	now := time.Now()
-	if err := h.st.PutReason(store.Reason{ID: "r1", Created: now, Expires: now.Add(time.Minute), Text: "push the spec", Folder: h.dir}); err != nil {
+	r := store.Reason{ID: "r1", Created: now, Expires: now.Add(time.Minute), Text: "push the spec", Folder: h.dir}
+	if err := h.st.PutReason(r); err != nil {
 		t.Fatal(err)
 	}
 }

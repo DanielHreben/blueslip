@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,60 +12,78 @@ import (
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
+// maxHookTextRunes caps the reason text taken from a command with no description.
+const maxHookTextRunes = 80
+
+type claudeToolInput struct {
+	Command     string `json:"command"`
+	Description string `json:"description"`
+}
+
 type claudeHookInput struct {
-	ToolName  string `json:"tool_name"`
-	ToolInput struct {
-		Command     string `json:"command"`
-		Description string `json:"description"`
-	} `json:"tool_input"`
-	Cwd string `json:"cwd"`
+	ToolName  string          `json:"tool_name"`
+	ToolInput claudeToolInput `json:"tool_input"`
+	Cwd       string          `json:"cwd"`
 }
 
 // Hook is `blueslip hook claude-code`: a Claude Code PreToolUse hook that
 // records a reason for Bash commands matching the hook patterns. It never
 // blocks Claude Code: it always exits 0 and writes nothing to stdout.
-func Hook(env wrap.Env, args []string, in io.Reader) int {
+func Hook(env *wrap.Env, args []string, in io.Reader) int {
 	if len(args) == 0 || args[0] != "claude-code" {
-		fmt.Fprintln(env.Stderr, "blueslip: hook: only 'claude-code' is supported")
+		outln(env.Stderr, "blueslip: hook: only 'claude-code' is supported")
 		return 0
 	}
 	var h claudeHookInput
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
-		fmt.Fprintln(env.Stderr, "blueslip: hook: bad input:", err)
+		outln(env.Stderr, "blueslip: hook: bad input:", err)
 		return 0
 	}
 	if h.ToolName != "Bash" || !matchesAny(env.Cfg.HookPatterns, h.ToolInput.Command) {
 		return 0
 	}
 	if env.Store == nil {
-		fmt.Fprintf(env.Stderr, "blueslip: hook: setup problem: %v\n", env.CfgErr)
+		outf(env.Stderr, "blueslip: hook: setup problem: %v\n", env.CfgErr)
 		return 0
-	}
-	text := h.ToolInput.Description
-	if text == "" {
-		text = h.ToolInput.Command
-		if r := []rune(text); len(r) > 80 {
-			text = string(r[:80])
-		}
 	}
 	dir := h.Cwd
 	if dir == "" {
 		dir = env.Wd
 	}
+	recordHookReasons(env, hookText(&h), dir, cdTargets(h.ToolInput.Command, dir))
+	return 0
+}
+
+// hookText is the reason text: the command's description, else the command itself, cut short.
+func hookText(h *claudeHookInput) string {
+	text := h.ToolInput.Description
+	if text == "" {
+		text = h.ToolInput.Command
+		if r := []rune(text); len(r) > maxHookTextRunes {
+			text = string(r[:maxHookTextRunes])
+		}
+	}
+	return text
+}
+
+// recordHookReasons lodges one reason per distinct folder: dir and the folders the command cds into.
+func recordHookReasons(env *wrap.Env, text, dir string, cds []string) {
 	now := env.Now()
 	seen := map[string]bool{}
-	for _, d := range append([]string{dir}, cdTargets(h.ToolInput.Command, dir)...) {
+	for _, d := range append([]string{dir}, cds...) {
 		folder := folderOf(d)
 		if seen[folder] {
 			continue
 		}
 		seen[folder] = true
-		r := store.Reason{ID: newID(), Created: now, Expires: now.Add(env.Cfg.ReasonTTL), Text: text, Folder: folder, App: "claude"}
+		r := store.Reason{
+			ID: newID(), Created: now, Expires: now.Add(env.Cfg.ReasonTTL),
+			Text: text, Folder: folder, App: "claude",
+		}
 		if err := env.Store.PutReason(r); err != nil {
-			fmt.Fprintln(env.Stderr, "blueslip: hook:", err)
+			outln(env.Stderr, "blueslip: hook:", err)
 		}
 	}
-	return 0
 }
 
 // cdRe finds `cd <dir>` at the start of the command or after &&, ||, ; or a newline.

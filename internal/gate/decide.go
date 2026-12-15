@@ -26,15 +26,28 @@ type Decision struct {
 
 // Decide applies the rules in order (spec: "A gated request, step by step").
 func Decide(f Facts) Decision {
+	if f.Bypass && f.OwnerTerminal {
+		return Decision{Run: true, Outcome: Bypassed}
+	}
+	if f.SetupFault != "" {
+		return decideSetupFault(f)
+	}
+	return decideRequest(f)
+}
+
+// decideSetupFault is the rule for a request that arrives while setup is broken.
+func decideSetupFault(f Facts) Decision {
+	if f.Mode == config.Enforce {
+		return Decision{Outcome: SetupError}
+	}
+	// log-only: go ahead; only a gated agent request waits for an approval
+	return Decision{Run: true, Outcome: SetupErrorAllowed, Limit: f.Gated && !f.Reused && !f.OwnerTerminal}
+}
+
+// decideRequest is the rule for a request when setup is fine.
+func decideRequest(f Facts) Decision {
 	enforce := f.Mode == config.Enforce
 	switch {
-	case f.Bypass && f.OwnerTerminal:
-		return Decision{Run: true, Outcome: Bypassed}
-	case f.SetupFault != "" && enforce:
-		return Decision{Outcome: SetupError}
-	case f.SetupFault != "":
-		// log-only: go ahead; only a gated agent request waits for an approval
-		return Decision{Run: true, Outcome: SetupErrorAllowed, Limit: f.Gated && !f.Reused && !f.OwnerTerminal}
 	case !f.Gated:
 		return Decision{Run: true, Outcome: NotGated}
 	case f.Reused:

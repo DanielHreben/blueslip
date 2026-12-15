@@ -10,15 +10,24 @@ import (
 	"github.com/DanielHreben/blueslip/internal/runner"
 )
 
-// Options that take a value, per program (scp(1), sftp(1) synopses): -B, -R
-// and -s take one in sftp but not in scp.
-var copyValueFlags = map[string]string{"scp": "cDFiJlPoSX", "sftp": "BbcDFiJlPoRSsX"}
+// copyValueFlags lists the options that take a value, per program (scp(1),
+// sftp(1) synopses): -B, -R and -s take one in sftp but not in scp.
+func copyValueFlags(name string) string {
+	switch name {
+	case "scp":
+		return "cDFiJlPoSX"
+	case "sftp":
+		return "BbcDFiJlPoRSsX"
+	default:
+		return ""
+	}
+}
 
 // ownProgram says whether scp/sftp args choose their own ssh with -S. Options
 // end at the first operand: macOS's scp and sftp use BSD getopt, which
 // doesn't reorder arguments.
 func ownProgram(name string, args []string) bool {
-	valueFlags := copyValueFlags[name]
+	valueFlags := copyValueFlags(name)
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if a == "--" || !strings.HasPrefix(a, "-") || a == "-" {
@@ -41,7 +50,7 @@ func ownProgram(name string, args []string) bool {
 }
 
 // selfAs finds name on PATH as a link to blueslip (the wrapper reached by name).
-func selfAs(env Env, name string) (string, error) {
+func selfAs(env *Env, name string) (string, error) {
 	self, err := os.Stat(env.Self)
 	if err != nil {
 		return "", fmt.Errorf("can't read blueslip itself: %w", err)
@@ -58,11 +67,11 @@ func selfAs(env Env, name string) (string, error) {
 // Copy wraps scp and sftp. They start ssh by its full path, past the ssh
 // wrapper, so Copy runs the real one with -S pointing at the wrapper; the
 // gate and the log are the ssh wrapper's.
-func Copy(env Env, name string, args []string) int {
+func Copy(env *Env, name string, args []string) int {
 	if err := guard(env); err != nil {
 		return faultExit(env, err)
 	}
-	real, err := realBinary(env, "", name)
+	realPath, err := realBinary(env, "", name)
 	if err != nil {
 		return faultExit(env, err)
 	}
@@ -78,9 +87,9 @@ func Copy(env Env, name string, args []string) int {
 	if base == nil {
 		base = os.Environ()
 	}
-	res, err := runner.Run(context.Background(), real, append([]string{"-S", ssh}, args...), base, env.Stdio, 0, nil)
+	res, err := runner.Run(context.Background(), realPath, append([]string{"-S", ssh}, args...), base, env.Stdio, 0, nil)
 	if err != nil {
-		return faultExit(env, fmt.Errorf("can't run %s: %w", real, err))
+		return faultExit(env, fmt.Errorf("can't run %s: %w", realPath, err))
 	}
 	return res.Exit
 }

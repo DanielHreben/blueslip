@@ -3,6 +3,7 @@ package wrap
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,18 +22,31 @@ import (
 
 // realBinary returns the configured path, or the first name on PATH that
 // isn't this binary.
-func realBinary(env Env, configured, name string) (string, error) {
-	selfInfo, _ := os.Stat(env.Self)
-	if configured != "" {
-		fi, err := os.Stat(configured)
-		if err != nil {
-			return "", fmt.Errorf("real %s %s: %w", name, configured, err)
-		}
-		if selfInfo != nil && os.SameFile(fi, selfInfo) {
-			return "", fmt.Errorf("real_%s %s is blueslip itself", strings.ReplaceAll(name, "-", "_"), configured)
-		}
-		return configured, nil
+func realBinary(env *Env, configured, name string) (string, error) {
+	selfInfo, err := os.Stat(env.Self)
+	if err != nil {
+		selfInfo = nil // can't tell which file is this binary; nothing is skipped as "itself"
 	}
+	if configured != "" {
+		return checkConfigured(configured, name, selfInfo)
+	}
+	return searchPath(env, name, selfInfo)
+}
+
+// checkConfigured vets a configured real_<name> path: it must exist and not be this binary.
+func checkConfigured(configured, name string, selfInfo os.FileInfo) (string, error) {
+	fi, err := os.Stat(configured)
+	if err != nil {
+		return "", fmt.Errorf("real %s %s: %w", name, configured, err)
+	}
+	if selfInfo != nil && os.SameFile(fi, selfInfo) {
+		return "", fmt.Errorf("real_%s %s is blueslip itself", strings.ReplaceAll(name, "-", "_"), configured)
+	}
+	return configured, nil
+}
+
+// searchPath finds the first executable name on PATH that isn't this binary.
+func searchPath(env *Env, name string, selfInfo os.FileInfo) (string, error) {
 	for _, dir := range filepath.SplitList(env.Getenv("PATH")) {
 		p := filepath.Join(dir, name)
 		fi, err := os.Stat(p)
@@ -52,7 +66,30 @@ func realBinary(env Env, configured, name string) (string, error) {
 // instead of starting an endless chain.
 const depthVar = "BLUESLIP_DEPTH"
 
-func childEnv(env Env) []string {
+const (
+	// exitSetup is the exit code for a setup problem (gate's exit code for gate.SetupError).
+	exitSetup = 83
+	// gitTopTimeout bounds `git rev-parse --show-toplevel`.
+	gitTopTimeout = 2 * time.Second
+	// waitDelay is how long a finished child's leftover grandchildren may hold its pipes.
+	waitDelay = 500 * time.Millisecond
+	// commandLogLimit is how many characters of the command the log keeps.
+	commandLogLimit = 300
+	// gitName is the git program, and the name of its process.
+	gitName = "git"
+	// bypassVar is set to "1" by the owner's terminal to skip the gate.
+	bypassVar = "BLUESLIP_BYPASS"
+)
+
+// sayf writes a message for the owner or an agent. Printing can only fail when
+// nobody is reading, and then there's nothing useful left to do.
+func sayf(w io.Writer, format string, a ...any) {
+	if _, err := fmt.Fprintf(w, format, a...); err != nil {
+		return
+	}
+}
+
+func childEnv(env *Env) []string {
 	base := env.Env
 	if base == nil {
 		base = os.Environ()
@@ -61,42 +98,46 @@ func childEnv(env Env) []string {
 }
 
 // guard returns a setup fault that must stop the wrapper before anything runs.
-func guard(env Env) error {
+func guard(env *Env) error {
 	if env.Getenv(depthVar) != "" {
-		return fmt.Errorf("blueslip was called from inside itself (%s is set): real_ssh / real_ssh_keygen or PATH leads back to blueslip", depthVar)
+		return fmt.Errorf(
+			"blueslip was called from inside itself (%s is set): real_ssh / real_ssh_keygen or PATH leads back to blueslip",
+			depthVar)
 	}
 	return nil
 }
 
-func faultExit(env Env, err error) int {
-	fmt.Fprintln(env.Stderr, gate.Message(gate.SetupError, gate.MsgArgs{Fault: err.Error()}))
-	return 83
+func faultExit(env *Env, err error) int {
+	sayf(env.Stderr, "%s\n", gate.Message(gate.SetupError, gate.MsgArgs{Fault: err.Error()}))
+	return exitSetup
 }
 
-// keyFromPub reads a public key file: its fingerprint and name (the comment,
-// else the file name). ok is false if the file isn't a public key.
-func keyFromPub(path string) (name, fingerprint string, ok bool) {
-	b, err := os.ReadFile(path)
+// pubKey is a key's name (its comment, else its file name) and fingerprint.
+type pubKey struct{ name, fingerprint string }
+
+// keyFromPub reads a public key file. The bool is false if the file isn't a public key.
+func keyFromPub(path string) (pubKey, bool) {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: reading the key file the caller names is the point
 	if err != nil {
-		return "", "", false
+		return pubKey{}, false
 	}
 	pub, comment, _, _, err := ssh.ParseAuthorizedKey(b)
 	if err != nil {
-		return "", "", false
+		return pubKey{}, false
 	}
 	if comment == "" {
 		comment = strings.TrimSuffix(filepath.Base(path), ".pub")
 	}
-	return comment, ssh.FingerprintSHA256(pub), true
+	return pubKey{name: comment, fingerprint: ssh.FingerprintSHA256(pub)}, true
 }
 
 // gitTop is the repo's top level for dir, or dir itself.
 func gitTop(dir string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), gitTopTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel")
+	cmd := exec.CommandContext(ctx, gitName, "rev-parse", "--show-toplevel")
 	cmd.Dir = dir
-	cmd.WaitDelay = 500 * time.Millisecond
+	cmd.WaitDelay = waitDelay
 	if out, err := cmd.Output(); err == nil {
 		if top := strings.TrimSpace(string(out)); top != "" {
 			return canon(top)
@@ -110,27 +151,6 @@ func canon(p string) string {
 		return r
 	}
 	return filepath.Clean(p)
-}
-
-// setCommand records the command the request is for (the log keeps up to 300 characters).
-func (r *request) setCommand(c string) {
-	if rs := []rune(c); len(rs) > 300 {
-		c = string(rs[:300]) + "…"
-	}
-	r.command = c
-}
-
-// gitCommand is the nearest git ancestor's command line, if any.
-func gitCommand(anc []procinfo.Proc) string {
-	for _, p := range anc {
-		if p.Name == "git" || (len(p.Args) > 0 && filepath.Base(p.Args[0]) == "git") {
-			if len(p.Args) > 0 {
-				return strings.Join(p.Args, " ")
-			}
-			return "git"
-		}
-	}
-	return ""
 }
 
 // request carries one request through the shared steps.
@@ -149,13 +169,34 @@ type request struct {
 	start   time.Time
 }
 
-func newRequest(env Env, op string) *request {
-	r := &request{env: env, op: op, start: env.Now()}
+// setCommand records the command the request is for (the log keeps up to 300 characters).
+func (r *request) setCommand(c string) {
+	if rs := []rune(c); len(rs) > commandLogLimit {
+		c = string(rs[:commandLogLimit]) + "…"
+	}
+	r.command = c
+}
+
+// gitCommand is the nearest git ancestor's command line, if any.
+func gitCommand(anc []procinfo.Proc) string {
+	for _, p := range anc {
+		if p.Name == gitName || (len(p.Args) > 0 && filepath.Base(p.Args[0]) == gitName) {
+			if len(p.Args) > 0 {
+				return strings.Join(p.Args, " ")
+			}
+			return gitName
+		}
+	}
+	return ""
+}
+
+func newRequest(env *Env, op string) *request {
+	r := &request{env: *env, op: op, start: env.Now()}
 	r.facts.Mode = env.Cfg.Mode
 	if env.CfgErr != nil {
 		r.faults = append(r.faults, env.CfgErr.Error())
 	}
-	r.facts.Bypass = env.Getenv("BLUESLIP_BYPASS") == "1"
+	r.facts.Bypass = env.Getenv(bypassVar) == "1"
 	anc, err := env.Proc.Ancestors(env.PPID)
 	if err != nil {
 		r.faults = append(r.faults, "can't read the calling processes: "+err.Error())
@@ -165,7 +206,7 @@ func newRequest(env Env, op string) *request {
 	return r
 }
 
-func (r *request) fault(format string, a ...any) {
+func (r *request) faultf(format string, a ...any) {
 	r.faults = append(r.faults, fmt.Sprintf(format, a...))
 }
 
@@ -177,7 +218,7 @@ func (r *request) matchReason(targets ...string) {
 	for _, t := range targets {
 		got, err := r.env.Store.MatchReason(r.folder, r.key, t, r.env.Now())
 		if err != nil {
-			r.fault("%v", err)
+			r.faultf("%v", err)
 			return
 		}
 		if got != nil {
@@ -204,7 +245,7 @@ func (r *request) notice() {
 		Command: r.command, Reason: text, Signing: r.op == "sign",
 	})
 	if err := r.env.Notifier.Post(n); err != nil {
-		fmt.Fprintf(r.env.Stderr, "blueslip: warning: couldn't post the notice: %v\n", err)
+		sayf(r.env.Stderr, "blueslip: warning: couldn't post the notice: %v\n", err)
 	}
 }
 
@@ -218,37 +259,50 @@ func (r *request) recentRefusals() int {
 		return 0
 	}
 	n := 0
-	for _, e := range entries {
-		if e.Folder == r.folder && (e.Outcome == string(gate.RefusedOrLocked) || e.Outcome == string(gate.TimedOut) || e.Outcome == string(gate.Escalated)) {
+	for i := range entries {
+		if entries[i].Folder == r.folder && isRefusal(entries[i].Outcome) {
 			n++
 		}
 	}
 	return n
 }
 
+// isRefusal says whether a logged outcome counts as a refusal for escalation.
+func isRefusal(outcome string) bool {
+	return outcome == string(gate.RefusedOrLocked) || outcome == string(gate.TimedOut) ||
+		outcome == string(gate.Escalated)
+}
+
+// runOutcome maps a run's result to an outcome, before escalation.
+func runOutcome(d gate.Decision, res runner.Result, authed bool) gate.Outcome {
+	switch {
+	case res.Interrupted != nil:
+		return gate.Interrupted
+	case res.TimedOut:
+		return gate.TimedOut
+	case authed:
+		return decidedOrApproved(d)
+	case res.Exit != 0 && runner.RefusedByAgent(res.StderrTail):
+		return gate.RefusedOrLocked
+	case res.Exit != 0 && (d.Outcome == "" || d.Outcome == gate.WouldRefuse):
+		return gate.Failed
+	}
+	return decidedOrApproved(d)
+}
+
+// decidedOrApproved is the decision's own outcome, else approved.
+func decidedOrApproved(d gate.Decision) gate.Outcome {
+	if d.Outcome != "" {
+		return d.Outcome
+	}
+	return gate.Approved
+}
+
 // afterRun maps a run's result to an outcome. authed means the program
 // signalled a successful login (ssh's mark); later failures are then the
 // work's, not the approval's.
 func (r *request) afterRun(d gate.Decision, res runner.Result, authed bool) gate.Outcome {
-	var o gate.Outcome
-	switch {
-	case res.Interrupted != nil:
-		o = gate.Interrupted
-	case res.TimedOut:
-		o = gate.TimedOut
-	case authed && d.Outcome != "":
-		o = d.Outcome
-	case authed:
-		o = gate.Approved
-	case res.Exit != 0 && runner.RefusedByAgent(res.StderrTail):
-		o = gate.RefusedOrLocked
-	case res.Exit != 0 && (d.Outcome == "" || d.Outcome == gate.WouldRefuse):
-		o = gate.Failed
-	case d.Outcome != "":
-		o = d.Outcome
-	default:
-		o = gate.Approved
-	}
+	o := runOutcome(d, res, authed)
 	if r.env.Cfg.Mode != config.Enforce || (o != gate.RefusedOrLocked && o != gate.TimedOut) {
 		return o // only a refusal can escalate; don't read the log otherwise
 	}
@@ -274,11 +328,12 @@ func (r *request) finish(o gate.Outcome, res runner.Result) int {
 	}
 	if r.env.Store != nil {
 		if err := r.env.Store.Append(e); err != nil {
-			fmt.Fprintf(r.env.Stderr, "blueslip: warning: couldn't write the log: %v\n", err)
+			sayf(r.env.Stderr, "blueslip: warning: couldn't write the log: %v\n", err)
 		}
 	}
-	if msg := gate.Message(o, gate.MsgArgs{Key: r.key, Target: r.target, Fault: r.facts.SetupFault, Limit: r.env.Cfg.ApprovalLimit}); msg != "" {
-		fmt.Fprintln(r.env.Stderr, msg)
+	args := gate.MsgArgs{Key: r.key, Target: r.target, Fault: r.facts.SetupFault, Limit: r.env.Cfg.ApprovalLimit}
+	if msg := gate.Message(o, args); msg != "" {
+		sayf(r.env.Stderr, "%s\n", msg)
 	}
 	if own {
 		return code
@@ -291,14 +346,22 @@ func (r *request) run(path string, args []string, d gate.Decision, approved <-ch
 	if d.Limit {
 		limit = r.env.Cfg.ApprovalLimit
 	}
-	return runner.Run(context.Background(), path, args, childEnv(r.env), r.env.Stdio, limit, approved)
+	//nolint:wrapcheck // the runner's errors are reported by the callers as "can't run <program>: <err>"
+	return runner.Run(context.Background(), path, args, childEnv(&r.env), r.env.Stdio, limit, approved)
+}
+
+// setupFailed records that the real program couldn't be started, and finishes the request.
+func (r *request) setupFailed(path string, err error, res runner.Result) int {
+	r.faultf("can't run %s: %v", path, err)
+	r.facts.SetupFault = strings.Join(r.faults, "; ")
+	return r.finish(gate.SetupError, res)
 }
 
 // bypass runs the real program untouched for the owner's own terminal when
-// BLUESLIP_BYPASS=1, with a best-effort log line. ok is false when bypass
+// BLUESLIP_BYPASS=1, with a best-effort log line. The bool is false when bypass
 // doesn't apply (not set, or not the owner's terminal).
-func bypass(env Env, op, path string, args []string) (code int, ok bool) {
-	if env.Getenv("BLUESLIP_BYPASS") != "1" {
+func bypass(env *Env, op, path string, args []string) (int, bool) {
+	if env.Getenv(bypassVar) != "1" {
 		return 0, false
 	}
 	r := newRequest(env, op)
@@ -314,11 +377,13 @@ func bypass(env Env, op, path string, args []string) (code int, ok bool) {
 }
 
 // passThrough runs the real program untouched and returns its exit code.
-func passThrough(env Env, path string, args []string) int {
+func passThrough(env *Env, path string, args []string) int {
 	res, err := runner.Run(context.Background(), path, args, childEnv(env), env.Stdio, 0, nil)
 	if err != nil {
-		fmt.Fprintf(env.Stderr, "blueslip: setup problem: can't run %s: %v. Run 'blueslip doctor'. Don't call ssh directly; tell the owner.\n", path, err)
-		return 83
+		sayf(env.Stderr,
+			"blueslip: setup problem: can't run %s: %v. Run 'blueslip doctor'. Don't call ssh directly; tell the owner.\n",
+			path, err)
+		return exitSetup
 	}
 	return res.Exit
 }

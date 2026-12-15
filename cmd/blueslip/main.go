@@ -16,11 +16,12 @@ func main() {
 	env := wrap.NewEnv(version)
 	switch filepath.Base(os.Args[0]) {
 	case "blueslip-sign":
-		os.Exit(wrap.Sign(env, os.Args[1:]))
+		os.Exit(wrap.Sign(&env, os.Args[1:]))
 	case "ssh":
-		os.Exit(wrap.SSH(env, os.Args[1:]))
+		os.Exit(wrap.SSH(&env, os.Args[1:]))
 	case "scp", "sftp":
-		os.Exit(wrap.Copy(env, filepath.Base(os.Args[0]), os.Args[1:]))
+		os.Exit(wrap.Copy(&env, filepath.Base(os.Args[0]), os.Args[1:]))
+	default:
 	}
-	os.Exit(cli.Main(env, os.Args[0], os.Args[1:], os.Stdin, os.Stdout))
+	os.Exit(cli.Main(&env, os.Args[0], os.Args[1:], os.Stdin, os.Stdout))
 }

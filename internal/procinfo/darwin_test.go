@@ -22,6 +22,6 @@ func TestAncestorsSelf(t *testing.T) {
 		t.Errorf("last = %+v, want pid 1", anc[len(anc)-1])
 	}
 	if len(anc[0].Args) == 0 {
-		t.Errorf("no args for self")
+		t.Error("no args for self")
 	}
 }

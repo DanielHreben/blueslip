@@ -11,6 +11,9 @@ import (
 	"time"
 )
 
+// checkTimeout leaves room for the owner to answer macOS's notification prompt.
+const checkTimeout = 60 * time.Second
+
 // App posts through BlueSlip.app, so notifications are the app's own: they
 // stay until closed, and "Show log" (or a click) opens the log.
 type App struct {
@@ -29,11 +32,12 @@ func (a *App) Post(n Notification) error {
 	start := a.start
 	if start == nil {
 		start = func(name string, args ...string) error {
-			cmd := exec.Command(name, args...)
+			//nolint:gosec // running programs with variable arguments is this tool's purpose
+			cmd := exec.CommandContext(context.Background(), name, args...)
 			if err := cmd.Start(); err != nil {
-				return err
+				return fmt.Errorf("start %s: %w", name, err)
 			}
-			go cmd.Wait()
+			go cmd.Wait() //nolint:errcheck // only reaps the child; its exit status doesn't matter
 			return nil
 		}
 	}
@@ -68,15 +72,20 @@ func (a *App) runCheck() (string, error) {
 	// open --stdout doesn't write into a file that already exists: give it a new path
 	dir, err := os.MkdirTemp("", "blueslip-check-")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("make temp dir: %w", err)
 	}
-	defer os.RemoveAll(dir)
+	defer os.RemoveAll(dir) //nolint:errcheck // best-effort cleanup of a temp dir
 	out := filepath.Join(dir, "out")
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second) // room to answer macOS's prompt
+	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
-	if err := exec.CommandContext(ctx, "open", "-W", "-n", "--stdout", out, a.Path, "--args", "check").Run(); err != nil {
-		return "", err
+	//nolint:gosec // a.Path is the app bundle this notifier was configured with
+	cmd := exec.CommandContext(ctx, "open", "-W", "-n", "--stdout", out, a.Path, "--args", "check")
+	if err = cmd.Run(); err != nil {
+		return "", fmt.Errorf("open: %w", err)
 	}
-	b, err := os.ReadFile(out)
-	return string(b), err
+	b, err := os.ReadFile(out) //nolint:gosec // out is inside the temp dir made above
+	if err != nil {
+		return "", fmt.Errorf("read answer: %w", err)
+	}
+	return string(b), nil
 }

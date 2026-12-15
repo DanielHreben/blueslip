@@ -2,10 +2,14 @@ package notify
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
 	"time"
 )
+
+// testTimeout is how long Test waits for osascript.
+const testTimeout = 2 * time.Second
 
 type macOS struct{}
 
@@ -22,17 +26,23 @@ func appleScript(n Notification) string {
 
 // Post starts osascript and doesn't wait for it.
 func (macOS) Post(n Notification) error {
-	cmd := exec.Command("osascript", "-e", appleScript(n))
+	//nolint:gosec // the script is built and quoted by appleScript
+	cmd := exec.CommandContext(context.Background(), "osascript", "-e", appleScript(n))
 	if err := cmd.Start(); err != nil {
-		return err
+		return fmt.Errorf("start osascript: %w", err)
 	}
-	go cmd.Wait()
+	go cmd.Wait() //nolint:errcheck // only reaps the child; its exit status doesn't matter
 	return nil
 }
 
 // Test posts a test notice and waits up to 2 s.
 func (macOS) Test() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), testTimeout)
 	defer cancel()
-	return exec.CommandContext(ctx, "osascript", "-e", appleScript(Notification{Title: "Blue Slip", Subtitle: "doctor", Body: "test notice"})).Run()
+	script := appleScript(Notification{Title: "Blue Slip", Subtitle: "doctor", Body: "test notice"})
+	//nolint:gosec // the script is built and quoted by appleScript
+	if err := exec.CommandContext(ctx, "osascript", "-e", script).Run(); err != nil {
+		return fmt.Errorf("osascript: %w", err)
+	}
+	return nil
 }

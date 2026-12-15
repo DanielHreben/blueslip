@@ -38,10 +38,10 @@ func TestBitwardenOwns(t *testing.T) {
 	}
 	b := NewBitwarden(a.Socket)
 	if !b.Owns(link) {
-		t.Errorf("symlink not owned")
+		t.Error("symlink not owned")
 	}
 	if b.Owns(filepath.Join(t.TempDir(), "other.sock")) || b.Owns("") {
-		t.Errorf("other path owned")
+		t.Error("other path owned")
 	}
 }
 

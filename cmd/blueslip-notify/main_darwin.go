@@ -13,6 +13,7 @@ package main
 void bnPost(const char *title, const char *subtitle, const char *body, const char *log);
 void bnCheck(void);
 void bnRespond(void);
+// Implemented in notify_darwin.m.
 */
 import "C"
 
@@ -20,6 +21,9 @@ import (
 	"fmt"
 	"os"
 )
+
+// usageExit is the exit status for a bad command line.
+const usageExit = 2
 
 func main() {
 	args := os.Args[1:]
@@ -32,6 +36,6 @@ func main() {
 		C.bnRespond()
 	default:
 		fmt.Fprintln(os.Stderr, "usage: blueslip-notify post <title> <subtitle> <body> <log> | check")
-		os.Exit(2)
+		os.Exit(usageExit)
 	}
 }

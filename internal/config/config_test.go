@@ -20,14 +20,19 @@ func writeFile(t *testing.T, body string) string {
 
 func TestDefaults(t *testing.T) {
 	d := Defaults()
-	home, _ := os.UserHomeDir()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	checks := []struct {
 		name      string
 		got, want any
 	}{
 		{"Mode", d.Mode, LogOnly},
 		{"Backend", d.Backend, "bitwarden"},
-		{"BitwardenSocket", d.BitwardenSocket, filepath.Join(home, "Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock")},
+		{"BitwardenSocket", d.BitwardenSocket, filepath.Join(
+			home, "Library", "Containers", "com.bitwarden.desktop", "Data", ".bitwarden-ssh-agent.sock",
+		)},
 		{"RealSSH", d.RealSSH, ""},
 		{"RealSSHKeygen", d.RealSSHKeygen, ""},
 		{"ReasonTTL", d.ReasonTTL, 2 * time.Minute},
@@ -68,9 +73,11 @@ func TestLoadOverlay(t *testing.T) {
 	}
 }
 
+const badTOML = "bad toml"
+
 func TestLoadInvalidIsError(t *testing.T) {
 	cases := map[string]string{
-		"bad toml":       "mode = ",
+		badTOML:          "mode = ",
 		"mode":           "mode = \"sometimes\"",
 		"approval_limit": "approval_limit = \"soon\"",
 		"surprise":       "surprise = 1",
@@ -81,7 +88,7 @@ func TestLoadInvalidIsError(t *testing.T) {
 			t.Errorf("%s: no error", key)
 			continue
 		}
-		if key != "bad toml" && !strings.Contains(err.Error(), key) {
+		if key != badTOML && !strings.Contains(err.Error(), key) {
 			t.Errorf("%s: error %q doesn't name the key", key, err)
 		}
 	}
@@ -122,7 +129,7 @@ func TestLoadNotifier(t *testing.T) {
 func TestLoadInvalidFailsClosed(t *testing.T) {
 	for name, body := range map[string]string{
 		"typo next to enforce": "mode = \"enforce\"\napproval_limits = \"30s\"\n",
-		"bad toml":             "mode = \"log-only\"\nthis is not toml\n",
+		badTOML:                "mode = \"log-only\"\nthis is not toml\n",
 		"bad mode":             "mode = \"sometimes\"\n",
 	} {
 		c, err := Load(writeFile(t, body))

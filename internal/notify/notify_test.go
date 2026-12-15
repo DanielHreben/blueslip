@@ -5,12 +5,17 @@ import (
 	"testing"
 )
 
+const (
+	testKey   = "work-key"
+	testTitle = testKey + " → server"
+)
+
 func TestNoticeLayout(t *testing.T) {
 	n := Notice(Request{
-		Key: "work-key", Target: "server", App: "claude", Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
+		Key: testKey, Target: "server", App: "claude", Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
 		Command: "ssh server journalctl -u backup", Reason: "Count the failed backups",
 	})
-	if n.Title != "work-key → server" {
+	if n.Title != testTitle {
 		t.Errorf("title %q", n.Title)
 	}
 	if n.Subtitle != "claude · site/fix-login-1a2b3c" {
@@ -22,7 +27,10 @@ func TestNoticeLayout(t *testing.T) {
 }
 
 func TestNoticeNoReasonAndLongCommand(t *testing.T) {
-	n := Notice(Request{Key: "work-key", Target: "github.com", App: "node", Folder: "/r/webapp", Command: "ssh " + strings.Repeat("x", 300)})
+	n := Notice(Request{
+		Key: testKey, Target: "github.com", App: "node", Folder: "/r/webapp",
+		Command: "ssh " + strings.Repeat("x", 300),
+	})
 	if !strings.HasPrefix(n.Body, "(no slip lodged)\nssh ") || len([]rune(n.Body)) > 17+1+120 {
 		t.Errorf("body %q (%d)", n.Body, len([]rune(n.Body)))
 	}
@@ -32,7 +40,10 @@ func TestNoticeNoReasonAndLongCommand(t *testing.T) {
 }
 
 func TestNoticeSigning(t *testing.T) {
-	n := Notice(Request{Key: "work-key", Signing: true, App: "claude", Folder: "/Users/me/code/site", Command: "git commit -m x", Reason: "r"})
+	n := Notice(Request{
+		Key: testKey, Signing: true, App: "claude", Folder: "/Users/me/code/site",
+		Command: "git commit -m x", Reason: "r",
+	})
 	if n.Title != "work-key → commit signature" {
 		t.Errorf("title %q", n.Title)
 	}
