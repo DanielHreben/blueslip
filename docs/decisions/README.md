@@ -72,3 +72,4 @@ How hard it is to undo, and what would break.
 | [0035](0035-agent-hook-install.md) | install offers each agent's hook on its own, through one integration interface | Accepted, not yet implemented |
 | [0036](0036-uninstall.md) | uninstall undoes what install did, and runs only from the owner's own terminal | Accepted, not yet implemented |
 | [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted, not yet implemented |
+| [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |

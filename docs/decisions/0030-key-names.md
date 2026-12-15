@@ -16,14 +16,15 @@ public key file instead, which tells them which of the agent's keys to use.
 - The name is the comment in that public key file. If the comment is empty, it's the file name without `.pub`. If the
   file can't be read, signing uses the file name, and ssh has no name.
 - The key's fingerprint is taken from the same file and kept in the log.
-- Blue Slip never asks the key agent which keys it holds.
+- During a request, Blue Slip never asks the key agent which keys it holds. Only `blueslip doctor` does, to check the
+  agent answers (0038).
 
 ## Options considered
 
 - **The public key file's comment, else its file name**: the comment is whatever the owner named the key when they made
   it, so the notice matches the name they know. It costs one small file read.
 - **Ask the key agent for its keys and their names**: closest to what the agent will use, but it's an extra
-  conversation with the agent on every request, and Blue Slip doesn't otherwise speak the agent protocol (0002).
+  conversation with the agent on every request, and a request would depend on the agent answering one more question.
 - **The fingerprint only**: exact, but unreadable in a notice and impossible to type in `--key`.
 
 ## Consequences
