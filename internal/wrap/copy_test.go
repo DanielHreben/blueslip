@@ -149,3 +149,13 @@ func TestOwnProgramOptionsOnly(t *testing.T) {
 		t.Errorf("rsync flags %q", f)
 	}
 }
+
+func TestCopyKeepsTheGivenEnvironment(t *testing.T) {
+	c := newCopy(t)
+	script := "#!/bin/sh\necho \"$BLUESLIP_TEST_MARK\" >> " + c.called + "\nexit 3\n"
+	writeFile(t, filepath.Join(c.real, "scp"), []byte(script), permExecutable)
+	c.env.Env = []string{"BLUESLIP_TEST_MARK=given"}
+	if code := Copy(&c.env, "scp", []string{"a", remoteDst}); code != 3 || c.calls() != "given" {
+		t.Fatalf("exit %d, called %q: %s", code, c.calls(), c.err)
+	}
+}

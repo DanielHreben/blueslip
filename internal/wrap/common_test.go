@@ -1,6 +1,7 @@
 package wrap
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
@@ -48,6 +49,12 @@ func (brokenStore) Entries(time.Time) ([]store.Entry, error) { return nil, errBr
 
 func TestSayfIgnoresWriteErrors(*testing.T) {
 	sayf(brokenWriter{}, "%s\n", "nobody reads this")
+}
+
+func TestIDFromBytes(t *testing.T) {
+	if id := idFrom(bytes.NewReader([]byte{1, 2, 3, 4, 5, 6, 7, 0xff})); id != "01020304050607ff" {
+		t.Fatalf("id %q", id)
+	}
 }
 
 func TestIDWithoutRandomness(t *testing.T) {
@@ -136,12 +143,88 @@ func TestSetCommandKeepsThreeHundredCharacters(t *testing.T) {
 	}
 }
 
+func TestSetCommandKeepsExactlyThreeHundred(t *testing.T) {
+	r := &request{}
+	c := strings.Repeat("é", commandLogLimit)
+	r.setCommand(c)
+	if r.command != c {
+		t.Fatalf("command %d runes", len([]rune(r.command)))
+	}
+}
+
 func TestGitCommand(t *testing.T) {
 	if got := gitCommand([]procinfo.Proc{{Name: gitName}}); got != gitName {
 		t.Errorf("git without args: %q", got)
 	}
 	if got := gitCommand([]procinfo.Proc{{Name: claudeName}}); got != "" {
 		t.Errorf("no git: %q", got)
+	}
+	anc := []procinfo.Proc{
+		{Name: "bash", Args: []string{"/bin/bash", "-c", "x"}},
+		{Name: "node", Args: []string{"/opt/bin/git", "push"}},
+	}
+	if got := gitCommand(anc); got != "/opt/bin/git push" {
+		t.Errorf("git by its program path: %q", got)
+	}
+}
+
+func TestBypassFactNeedsTheVariable(t *testing.T) {
+	h := newHarness(t, config.Enforce, "exit 0")
+	if newRequest(&h.env, "sign").facts.Bypass {
+		t.Error("bypass without the variable")
+	}
+	setVar(&h.env, bypassVar, "1")
+	if !newRequest(&h.env, "sign").facts.Bypass {
+		t.Error("no bypass with the variable")
+	}
+}
+
+func TestIsRefusal(t *testing.T) {
+	for _, o := range []gate.Outcome{gate.RefusedOrLocked, gate.TimedOut, gate.Escalated} {
+		if !isRefusal(string(o)) {
+			t.Errorf("%s is not a refusal", o)
+		}
+	}
+	for _, o := range []gate.Outcome{gate.Approved, gate.NoReason, gate.Failed, gate.Reused, ""} {
+		if isRefusal(string(o)) {
+			t.Errorf("%q is a refusal", o)
+		}
+	}
+}
+
+func TestRecentRefusalsCountsThisFolderOnly(t *testing.T) {
+	h := newHarness(t, config.Enforce, "exit 0")
+	now := time.Now()
+	for _, e := range []store.Entry{
+		{Time: now, Folder: h.dir, Outcome: string(gate.RefusedOrLocked)},
+		{Time: now, Folder: h.dir, Outcome: outApproved},
+		{Time: now, Folder: "/elsewhere", Outcome: string(gate.RefusedOrLocked)},
+	} {
+		if err := h.st.Append(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newRequest(&h.env, "sign")
+	r.folder = h.dir
+	if n := r.recentRefusals(); n != 1 {
+		t.Fatalf("refusals %d", n)
+	}
+}
+
+func TestRunOutcomeOfAFailedRun(t *testing.T) {
+	failed := runner.Result{Exit: 1}
+	cases := []struct {
+		decided, want gate.Outcome
+	}{
+		{"", gate.Failed},
+		{gate.WouldRefuse, gate.Failed},
+		{gate.Reused, gate.Reused},
+		{gate.NotGated, gate.NotGated},
+	}
+	for _, c := range cases {
+		if got := runOutcome(gate.Decision{Outcome: c.decided}, failed, false); got != c.want {
+			t.Errorf("decided %q: got %s, want %s", c.decided, got, c.want)
+		}
 	}
 }
 

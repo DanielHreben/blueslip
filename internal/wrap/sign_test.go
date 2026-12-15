@@ -368,3 +368,12 @@ func TestSignBypassCantStart(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 }
+
+func TestArgAfter(t *testing.T) {
+	if got := argAfter([]string{"-n", gitName, "-f"}, "-f"); got != "" {
+		t.Errorf("flag last: %q", got)
+	}
+	if got := argAfter([]string{"-f", "key", "-Y"}, "-f"); got != "key" {
+		t.Errorf("flag first: %q", got)
+	}
+}

@@ -89,3 +89,38 @@ func TestLocateFailures(t *testing.T) {
 		t.Fatalf("errors %v, env %+v", errs, e)
 	}
 }
+
+func TestLocateResolvesLinks(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	self := filepath.Join(root, "blueslip")
+	writeFile(t, self, nil, permExecutable)
+	link := filepath.Join(root, "ssh")
+	if err := os.Symlink(self, link); err != nil {
+		t.Fatal(err)
+	}
+	var e Env
+	errs := e.locate(func() (string, error) { return link, nil }, func() (string, error) { return root, nil })
+	if len(errs) != 0 || e.Self != self || e.Wd != root {
+		t.Fatalf("errors %v, env %+v", errs, e)
+	}
+}
+
+func TestSameFile(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	writeFile(t, p, nil, permFile)
+	missing := p + ".missing"
+	other := filepath.Join(filepath.Dir(p), "g")
+	writeFile(t, other, nil, permFile)
+	if !sameFile(p, p) {
+		t.Error("a file isn't itself")
+	}
+	if sameFile(p, other) {
+		t.Error("two files are one")
+	}
+	if sameFile(p, missing) || sameFile(missing, p) || sameFile(missing, missing) {
+		t.Error("a missing file matched")
+	}
+}

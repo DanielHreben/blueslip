@@ -3,10 +3,14 @@ package wrap
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 
 // sshHarness: the fake real ssh answers -G from h.dir/../gconf, -O check per
 // the file "check" (ok|break|hang|fail), and otherwise runs the script in "conn".
+// "hang" leaves a child sleeping, its pid in the file "hangpid".
 // "break" and the file "breakG" make it unable to start again after that call.
 type sshHarness struct {
 	*harness
@@ -31,7 +36,7 @@ case " $* " in
   *" -G "*) cat "$root/gconf"; [ -f "$root/holdG" ] && (sleep 5 &)
     [ -f "$root/breakG" ] && chmod -x "$0"; exit 0 ;;
   *" -O check "*) case $(cat "$root/check" 2>/dev/null) in
-    ok) exit 0;; break) chmod -x "$0"; exit 0;; hang) sleep 30;;
+    ok) exit 0;; break) chmod -x "$0"; exit 0;; hang) sleep 30 & echo $! > "$root/hangpid"; wait;;
     *) echo "Control socket connect: Connection refused" >&2; exit 255;; esac ;;
 esac
 lc=""
@@ -161,6 +166,78 @@ func TestSSHStaleControlSocketRemoved(t *testing.T) {
 	}
 	if s.lastOutcome(t) != "would-refuse" {
 		t.Errorf("outcome %s", s.lastOutcome(t))
+	}
+	waitGone(t, filepath.Join(s.root, "hangpid"))
+}
+
+// waitGone fails unless the process whose pid is in pidFile is gone soon:
+// a hung ssh -O check is killed with all its children.
+func waitGone(t *testing.T, pidFile string) {
+	t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(string(readFile(t, pidFile))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		if syscall.Kill(pid, 0) != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Error(err)
+	}
+	t.Error("the hung check's child outlived it")
+}
+
+func TestOwnedBySelf(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "f")
+	writeFile(t, p, nil, permFile)
+	fi, err := os.Lstat(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ownedBySelf(fi) {
+		t.Error("own file not owned")
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		t.Fatalf("stat is %T", fi.Sys())
+	}
+	other := *st
+	other.Uid++
+	if ownedBySelf(sysInfo{FileInfo: fi, sys: &other}) {
+		t.Error("another user's file owned")
+	}
+	if ownedBySelf(sysInfo{FileInfo: fi}) {
+		t.Error("a file without an owner owned")
+	}
+}
+
+// sysInfo is a FileInfo with another Sys.
+type sysInfo struct {
+	os.FileInfo
+
+	sys any
+}
+
+func (s sysInfo) Sys() any { return s.sys }
+
+func TestSSHNotGatedSkipsControlCheck(t *testing.T) {
+	s := newSSH(t, config.Enforce, "exit 0")
+	cp := socketAt(t)
+	s.gconf("/elsewhere.sock", cp)
+	s.check("fail")
+	if code := SSH(&s.env, []string{ghTarget}); code != 0 || s.lastOutcome(t) != outNotGated {
+		t.Fatalf("exit %d outcome %s", code, s.lastOutcome(t))
+	}
+	for _, c := range s.calls() {
+		if strings.Contains(c, "-O check") {
+			t.Errorf("checked the shared connection: %q", c)
+		}
+	}
+	if !fileExists(cp) {
+		t.Error("control socket removed")
 	}
 }
 
@@ -293,6 +370,8 @@ func TestScanArgsOptionsAfterHost(t *testing.T) {
 		{[]string{"-p", "22", hostName, "--", "-V"}, hostName, false}, // after --: the command
 		{[]string{"-o", "SendEnv=GIT_PROTOCOL", ghTarget, "git-upload-pack 'x.git'"}, ghTarget, false},
 		{[]string{"--", hostName}, hostName, false},
+		{[]string{"-v", "--"}, "", false},
+		{[]string{"-B", "eth0", hostName}, hostName, false}, // B is the first value flag
 	}
 	for _, c := range cases {
 		dest, special := scanArgs(c.args)
@@ -420,6 +499,20 @@ func TestSSHReusedRefusedGoesThroughGate(t *testing.T) {
 	}
 }
 
+// Only ssh's own failure (255) with the refusal message is a refused session:
+// a remote command that fails and prints the same text is the session's.
+func TestSSHReusedRemoteFailureIsNotARefusal(t *testing.T) {
+	s := newSSH(t, config.Enforce, `echo "mux_client_request_session: session request failed" >&2; exit 1`)
+	s.gconf(s.sock, socketAt(t))
+	s.check("ok")
+	if code := SSH(&s.env, []string{ghTarget}); code != 1 || s.lastOutcome(t) != "reused" {
+		t.Fatalf("exit %d outcome %s: %s", code, s.lastOutcome(t), s.err)
+	}
+	if strings.Contains(s.err.String(), "needs a new login") {
+		t.Errorf("stderr %q", s.err)
+	}
+}
+
 // A master that fails mid-session may have run the command already: no retry.
 func TestSSHReusedMasterFailureIsNotRetried(t *testing.T) {
 	s := newSSH(t, config.Enforce, `echo "mux_client_request_session: read from master failed: Broken pipe" >&2; exit 255`)
@@ -509,7 +602,7 @@ func TestSSHReusedCantStart(t *testing.T) {
 
 func TestMark(t *testing.T) {
 	paths := config.Paths{Marks: t.TempDir()}
-	for _, id := range []string{"", "a/b", ".."} {
+	for _, id := range []string{"", "a/b", "..", "a.b"} {
 		if Mark(&paths, id) == nil {
 			t.Errorf("id %q taken", id)
 		}
@@ -518,7 +611,7 @@ func TestMark(t *testing.T) {
 		t.Fatalf("mark: %v", err)
 	}
 	paths.Marks = filepath.Join(paths.Marks, "missing")
-	if Mark(&paths, "abc") == nil {
-		t.Error("no error without the marks folder")
+	if err := Mark(&paths, "abc"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("without the marks folder: %v", err)
 	}
 }

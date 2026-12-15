@@ -85,9 +85,7 @@ const (
 // sayf writes a message for the owner or an agent. Printing can only fail when
 // nobody is reading, and then there's nothing useful left to do.
 func sayf(w io.Writer, format string, a ...any) {
-	if _, err := fmt.Fprintf(w, format, a...); err != nil {
-		return
-	}
+	_, _ = fmt.Fprintf(w, format, a...) //nolint:errcheck // a message nobody can read; there's nothing left to do
 }
 
 func childEnv(env *Env) []string {

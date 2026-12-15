@@ -124,9 +124,7 @@ func resolve(env *Env, realPath string, args []string) (map[string]string, error
 
 // removeQuietly deletes a file on a best-effort basis: a leftover is harmless.
 func removeQuietly(path string) {
-	if err := os.Remove(path); err != nil {
-		return
-	}
+	_ = os.Remove(path) //nolint:errcheck // a socket that's already gone is what we wanted
 }
 
 // controlCheck says whether a shared connection answers. A socket that
@@ -147,10 +145,16 @@ func controlCheck(env *Env, realPath, path string, args []string) bool {
 	if cmd.Run() == nil {
 		return true
 	}
-	if st, ok := fi.Sys().(*syscall.Stat_t); ok && int(st.Uid) == os.Getuid() {
+	if ownedBySelf(fi) {
 		removeQuietly(path)
 	}
 	return false
+}
+
+// ownedBySelf says whether this user owns the file.
+func ownedBySelf(fi os.FileInfo) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
 }
 
 // Mark records that a connection authenticated (called via LocalCommand).
