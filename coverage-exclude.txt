@@ -1,0 +1,8 @@
+# Coverage exclusions: functions the unit tests can't reach, each under a comment saying why.
+# An entry is <file> or <file>:<function>. A comment covers the entries below it, up to a blank line.
+# `make cover` fails on an uncovered function that isn't listed, and on a listed one that's fully covered.
+
+# The programs' main functions only wire the real environment to the packages under test; the e2e tests build
+# and run them.
+cmd/blueslip/main.go:main
+cmd/blueslip-notify/main_darwin.go:main
