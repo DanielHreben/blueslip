@@ -68,6 +68,10 @@ const (
 	verbMark      = "mark"
 	pushSpec      = "push the spec"
 	verbLodge     = "lodge"
+	appTerminal   = "Terminal"
+	sshVerbose    = "ssh -v"
+	envGitConfig  = "GIT_CONFIG_GLOBAL"
+	envPath       = "PATH"
 )
 
 // match is the newest reason for folder, key and target at the test's clock, or nil.

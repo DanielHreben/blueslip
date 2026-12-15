@@ -20,7 +20,7 @@ func seed(t *testing.T, te *testEnv) {
 		{Time: at(30), Outcome: outcomeApproved, Key: keyName, App: appClaude, WaitMS: 9000},
 		{Time: at(3), Outcome: outcomeApproved, Key: keyName, App: appClaude, WaitMS: 6000},
 		{Time: at(3), Outcome: outcomeApproved, Key: keyName, App: appClaude, WaitMS: 200},
-		{Time: at(2), Outcome: outcomeApproved, Key: keyName, App: "Terminal", WaitMS: 8000},
+		{Time: at(2), Outcome: outcomeApproved, Key: keyName, App: appTerminal, WaitMS: 8000},
 		{Time: at(2), Outcome: outcomeRefusedOrLocked, Key: "other-key", App: appClaude, WaitMS: 4000},
 		{Time: at(1), Outcome: outcomeWouldRefuse, Key: keyName, App: "node", Folder: "/r/webapp", WaitMS: 100},
 		{Time: at(1), Outcome: outcomeNoReason, Key: keyName, App: "node", Folder: "/r/webapp"},
@@ -164,5 +164,40 @@ func TestStatsWithoutPrompts(t *testing.T) {
 	Stats(&te.env, nil, &out)
 	if !strings.Contains(out.String(), "prompts 0") || !strings.Contains(out.String(), "median wait 0.0 s") {
 		t.Fatalf("%s", out.String())
+	}
+}
+
+func TestLogLastZeroShowsAll(t *testing.T) {
+	te := newEnv(t)
+	seed(t, te)
+	var out bytes.Buffer
+	if code := Log(&te.env, []string{"--last", "0"}, &out); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 8 {
+		t.Fatalf("got %q", lines)
+	}
+}
+
+// A wait of exactly quickWaitMS counts as a prompt the owner saw.
+func TestStatsExactReport(t *testing.T) {
+	te := newEnv(t)
+	at := te.now.Add(-time.Hour)
+	for _, e := range []store.Entry{
+		{Time: at, Outcome: outcomeApproved, Key: keyName, App: appClaude, WaitMS: quickWaitMS - 1},
+		{Time: at, Outcome: outcomeApproved, Key: keyName, App: appClaude, WaitMS: quickWaitMS},
+		{Time: at, Outcome: outcomeApproved, Key: keyName, App: appTerminal, WaitMS: 5000},
+		{Time: at, Outcome: outcomeRefusedOrLocked, Key: "other-key", App: appClaude, WaitMS: 3000},
+	} {
+		te.appendEntry(t, &e)
+	}
+	var out bytes.Buffer
+	Stats(&te.env, nil, &out)
+	want := "since 2026-11-10 00:00   prompts 4 (no prompt shown 1)   median wait 2.0 s\n" +
+		"  other-key              1   claude 1\n" +
+		"  work-key               3   Terminal 1 · claude 2\n" +
+		"refused-or-locked 1\n"
+	if out.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
 	}
 }

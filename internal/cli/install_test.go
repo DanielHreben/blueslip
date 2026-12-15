@@ -16,7 +16,7 @@ import (
 type ownerProc struct{}
 
 func (ownerProc) Ancestors(int) ([]procinfo.Proc, error) {
-	return []procinfo.Proc{{PID: 2, Name: "zsh"}, {PID: 1, Name: "Terminal"}}, nil
+	return []procinfo.Proc{{PID: 2, Name: "zsh"}, {PID: 1, Name: appTerminal}}, nil
 }
 func (ownerProc) HasTTY() bool { return true }
 
@@ -47,7 +47,7 @@ func (w *setupWorld) install(t *testing.T, answers string, args ...string) strin
 
 func TestInstallRecordsChanges(t *testing.T) {
 	w := newSetup(t)
-	mustGit(t, "config", "--file", filepath.Join(w.home, ".gitconfig"), keySSHCommand, "ssh -v")
+	mustGit(t, "config", "--file", filepath.Join(w.home, ".gitconfig"), keySSHCommand, sshVerbose)
 	w.install(t, "", flagYes)
 	recs, err := setup.LoadRecords(w.env.Paths.Install)
 	if err != nil || len(recs) != 7 {
@@ -63,7 +63,7 @@ func TestInstallRecordsChanges(t *testing.T) {
 func (w *setupWorld) assertGitRecords(t *testing.T, recs []setup.Record) {
 	t.Helper()
 	r, ok := setup.Find(recs, setup.KindGit, keySSHCommand)
-	if !ok || r.Previous == nil || *r.Previous != "ssh -v" || r.Value != w.link(linkSSH) {
+	if !ok || r.Previous == nil || *r.Previous != sshVerbose || r.Value != w.link(linkSSH) {
 		t.Errorf("git record %+v", r)
 	}
 	if r, ok := setup.Find(recs, setup.KindGit, keySignProgram); !ok || r.Previous != nil {
@@ -100,12 +100,16 @@ func TestInstallLinksToThePathRun(t *testing.T) {
 func TestInstallRelinksABlueslipAnUpgradeRemoved(t *testing.T) {
 	w := newSetup(t)
 	mustMkdirAll(t, filepath.Join(w.home, ".local", "bin"), 0o755)
-	if err := os.Symlink(filepath.Join(w.home, "Cellar", "0.3", "bin", "blueslip"), w.link(linkSSH)); err != nil {
-		t.Fatal(err)
+	old := filepath.Join(w.home, "Cellar", "0.3", "bin", "blueslip")
+	for _, name := range []string{linkSSH, linkSelf} { // blueslip's own link too: it mustn't become the target
+		if err := os.Symlink(old, w.link(name)); err != nil {
+			t.Fatal(err)
+		}
 	}
 	out := w.install(t, "", flagYes)
-	if dest, err := os.Readlink(w.link(linkSSH)); err != nil || dest != w.self || !strings.Contains(out, "(was →") {
-		t.Fatalf("ssh → %q, %v:\n%s", dest, err, out)
+	want := "link " + w.link(linkSSH) + " → " + w.self + " (was → " + old + ")"
+	if dest, err := os.Readlink(w.link(linkSSH)); err != nil || dest != w.self || !strings.Contains(out, want) {
+		t.Fatalf("ssh → %q, %v, no %q:\n%s", dest, err, want, out)
 	}
 }
 
@@ -157,7 +161,7 @@ func TestInstallYesAddsHooks(t *testing.T) {
 func TestUninstallUndoesInstall(t *testing.T) {
 	w := newSetup(t).withClaude(t, `{"model": "opus"}`)
 	gitconfig := filepath.Join(w.home, ".gitconfig")
-	mustGit(t, "config", "--file", gitconfig, keySSHCommand, "ssh -v")
+	mustGit(t, "config", "--file", gitconfig, keySSHCommand, sshVerbose)
 	w.install(t, "", flagYes)
 	w.env.Proc = ownerProc{}
 	var out bytes.Buffer
@@ -169,7 +173,7 @@ func TestUninstallUndoesInstall(t *testing.T) {
 			t.Errorf("%s still there", name)
 		}
 	}
-	if got := w.gitGet(t, keySSHCommand); got != "ssh -v" {
+	if got := w.gitGet(t, keySSHCommand); got != sshVerbose {
 		t.Errorf("core.sshCommand %q", got)
 	}
 	if got := w.gitGet(t, keySignProgram); got != "" {
@@ -177,6 +181,9 @@ func TestUninstallUndoesInstall(t *testing.T) {
 	}
 	if got := mustRead(t, w.settingsPath()); strings.Contains(got, "hook") || !strings.Contains(got, "opus") {
 		t.Errorf("settings %s", got)
+	}
+	if strings.Contains(out.String(), "warning") {
+		t.Errorf("warned:\n%s", out.String())
 	}
 	w.assertGone(t, out.String())
 }
@@ -199,12 +206,9 @@ func TestUninstallLeavesWhatChanged(t *testing.T) {
 	w.install(t, "", flagYes)
 	gitconfig := filepath.Join(w.home, ".gitconfig")
 	mustGit(t, "config", "--file", gitconfig, keySSHCommand, "ssh -4")
-	if err := os.Remove(w.link(linkSCP)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("/usr/bin/scp", w.link(linkSCP)); err != nil {
-		t.Fatal(err)
-	}
+	other := filepath.Join(w.home, "other", "blueslip") // a blueslip, but not the one install linked
+	w.relink(t, linkSCP, "/usr/bin/scp")
+	w.relink(t, linkSFTP, other)
 	w.env.Proc = ownerProc{}
 	var out bytes.Buffer
 	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
@@ -213,10 +217,16 @@ func TestUninstallLeavesWhatChanged(t *testing.T) {
 	if w.gitGet(t, keySSHCommand) != "ssh -4" {
 		t.Error("the owner's git setting changed")
 	}
-	if dest, err := os.Readlink(w.link(linkSCP)); err != nil || dest != "/usr/bin/scp" {
-		t.Error("the owner's link changed")
+	for name, want := range map[string]string{linkSCP: "/usr/bin/scp", linkSFTP: other} {
+		if dest, err := os.Readlink(w.link(name)); err != nil || dest != want {
+			t.Errorf("the owner's %s link changed", name)
+		}
 	}
-	for _, want := range []string{"left alone: git's core.sshCommand", "left alone: " + w.link(linkSCP)} {
+	for _, want := range []string{
+		"left alone: git's core.sshCommand",
+		"left alone: " + w.link(linkSCP),
+		"left alone: " + w.link(linkSFTP) + " now points at " + other,
+	} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q:\n%s", want, out.String())
 		}
@@ -277,12 +287,28 @@ func (w *setupWorld) withLockedGitConfig(t *testing.T, body string) {
 		t.Fatal(err)
 	}
 	lockDir(t, dir)
+	w.setenv(envGitConfig, path)
+}
+
+// setenv gives the env's variable k the value v, keeping the others.
+func (w *setupWorld) setenv(k, v string) {
 	getenv := w.env.Getenv
-	w.env.Getenv = func(k string) string {
-		if k == "GIT_CONFIG_GLOBAL" {
-			return path
+	w.env.Getenv = func(name string) string {
+		if name == k {
+			return v
 		}
-		return getenv(k)
+		return getenv(name)
+	}
+}
+
+// relink points the link name in ~/.local/bin at dest instead.
+func (w *setupWorld) relink(t *testing.T, name, dest string) {
+	t.Helper()
+	if err := os.Remove(w.link(name)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dest, w.link(name)); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -405,5 +431,45 @@ func TestUninstallReportsAHookItCantRead(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("no %q:\n%s", want, out.String())
 		}
+	}
+}
+
+func TestUninstallRemovesARecordedLinkElsewhere(t *testing.T) {
+	w := newSetup(t)
+	w.install(t, "", flagYes)
+	elsewhere := filepath.Join(w.home, "other-bin", linkSSH)
+	mustMkdirAll(t, filepath.Dir(elsewhere), 0o755)
+	if err := os.Symlink(w.self, elsewhere); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := setup.LoadRecords(w.env.Paths.Install)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs = setup.Add(recs, setup.Record{Kind: setup.KindLink, Target: elsewhere, Value: w.self})
+	if err := setup.SaveRecords(w.env.Paths.Install, recs); err != nil {
+		t.Fatal(err)
+	}
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	if _, err := os.Lstat(elsewhere); !os.IsNotExist(err) {
+		t.Errorf("%s still there:\n%s", elsewhere, out.String())
+	}
+}
+
+// Without a record, a git setting that names blueslip itself, outside ~/.local/bin, is still Blue Slip's.
+func TestUninstallWithoutRecordUnsetsAPathToBlueslip(t *testing.T) {
+	w := newSetup(t)
+	mustGit(t, "config", "--file", filepath.Join(w.home, ".gitconfig"), keySSHCommand, w.self)
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	if got := w.gitGet(t, keySSHCommand); got != "" {
+		t.Errorf("core.sshCommand %q:\n%s", got, out.String())
 	}
 }

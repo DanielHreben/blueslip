@@ -49,14 +49,12 @@ func Log(env *wrap.Env, args []string, out io.Writer) int {
 		outln(env.Stderr, "blueslip:", err)
 		return exitFailed
 	}
-	if *last > 0 && len(entries) > *last {
-		entries = entries[len(entries)-*last:]
+	if *last > 0 {
+		entries = entries[max(len(entries)-*last, 0):]
 	}
 	enc := json.NewEncoder(out)
 	for i := range entries {
-		if err := enc.Encode(&entries[i]); err != nil {
-			continue // the reader went away; keep going as before
-		}
+		_ = enc.Encode(&entries[i]) //nolint:errcheck,errchkjson // the reader went away; keep going as before
 	}
 	return 0
 }

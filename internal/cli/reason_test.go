@@ -217,3 +217,29 @@ func TestReasonFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestReasonTTLAtTheCapIsKept(t *testing.T) {
+	te := newEnv(t)
+	if code := Reason(&te.env, []string{reasonDeploy, flagTTL, "10m"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, te.err)
+	}
+	if r := te.match(t, te.repo, "", ""); r == nil || !r.Expires.Equal(te.now.Add(10*time.Minute)) {
+		t.Fatalf("got %+v", r)
+	}
+	if strings.Contains(te.err.String(), "longer than") {
+		t.Errorf("stderr %q", te.err)
+	}
+}
+
+// A git that answers but leaves a child holding its output open mustn't hold
+// up the hook: after a short wait its answer is dropped and dir is used.
+func TestFolderOfDoesNotWaitForGitsChildren(t *testing.T) {
+	dir := realTempDir(t)
+	bin := filepath.Join(dir, "bin")
+	mustMkdirAll(t, bin, 0o755)
+	mustWriteExecutable(t, filepath.Join(bin, "git"), "#!/bin/sh\necho /elsewhere\nsleep 3 &\n")
+	t.Setenv(envPath, bin+string(os.PathListSeparator)+os.Getenv(envPath))
+	if got := folderOf(dir); got != dir {
+		t.Errorf("got %q", got)
+	}
+}

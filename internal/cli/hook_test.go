@@ -176,3 +176,17 @@ func TestHookStoreFailsQuietly(t *testing.T) {
 		t.Fatalf("exit %d: %q", code, te.err)
 	}
 }
+
+func TestHookFollowsEveryCd(t *testing.T) {
+	te := newEnv(t)
+	one, two := filepath.Join(filepath.Dir(te.repo), "one"), filepath.Join(filepath.Dir(te.repo), "two")
+	mustMkdirAll(t, one, 0o755)
+	mustMkdirAll(t, two, 0o755)
+	cmd := "cd " + one + " && git fetch; cd " + two + " && git push"
+	Hook(&te.env, []string{claudeCodeArg}, strings.NewReader(hookInput(t, "Bash", cmd, "d", te.repo)))
+	for _, dir := range []string{te.repo, one, two} {
+		if r := te.match(t, dir, "", ""); r == nil {
+			t.Errorf("no reason for %s", dir)
+		}
+	}
+}

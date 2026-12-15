@@ -277,7 +277,7 @@ func sshConfigHosts(env *wrap.Env) []string {
 	var hosts []string
 	for line := range strings.Lines(string(b)) {
 		fields := strings.Fields(line)
-		if len(fields) > 1 && strings.EqualFold(fields[0], "host") {
+		if len(fields) > 0 && strings.EqualFold(fields[0], "host") {
 			for _, h := range fields[1:] {
 				if !strings.ContainsAny(h, "*?!") {
 					hosts = append(hosts, h)

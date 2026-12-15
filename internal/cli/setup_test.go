@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -69,9 +70,9 @@ func newSetup(t *testing.T) *setupWorld {
 	}
 	mustMkdirAll(t, filepath.Join(w.home, ".ssh"), 0o700)
 	vars := map[string]string{
-		"HOME":              w.home,
-		"PATH":              filepath.Join(w.home, ".local", "bin") + ":" + w.realDir,
-		"GIT_CONFIG_GLOBAL": filepath.Join(w.home, ".gitconfig"),
+		"HOME":       w.home,
+		envPath:      filepath.Join(w.home, ".local", "bin") + ":" + w.realDir,
+		envGitConfig: filepath.Join(w.home, ".gitconfig"),
 	}
 	w.env.Getenv = func(k string) string { return vars[k] }
 	w.env.Self = w.self
@@ -296,16 +297,29 @@ func TestFirstErr(t *testing.T) {
 }
 
 // withJumpHost gives the fake HOME an ssh config, and the fake real ssh a
-// `-G` that shows a ProxyJump for the host jumpy only.
+// `-G` that shows a ProxyJump for the host jumpy only. For broken it shows
+// one too, but then fails, so it can't be trusted.
 func (w *setupWorld) withJumpHost(t *testing.T) {
 	t.Helper()
-	config := "Host jumpy plain *.wild !neg\n  ProxyJump bastion\nHost\n"
+	config := "Host jumpy plain *.wild !neg\n  ProxyJump bastion\n\nhost broken\nHost\n"
 	if err := os.WriteFile(filepath.Join(w.home, ".ssh", "config"), []byte(config), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mustWriteExecutable(t, filepath.Join(w.realDir, "ssh"), `#!/bin/sh
-if [ "$2" = jumpy ]; then printf 'host jumpy\nproxyjump bastion\n'; else printf 'host %s\nproxyjump none\n' "$2"; fi
+case "$2" in
+jumpy) printf 'host jumpy\nproxyjump bastion\n' ;;
+broken) printf 'host broken\nproxyjump bastion\n'; exit 1 ;;
+*) printf 'host %s\nproxyjump none\n' "$2" ;;
+esac
 `)
+}
+
+func TestSSHConfigHostsListsConcreteNames(t *testing.T) {
+	w := newSetup(t)
+	w.withJumpHost(t)
+	if got := sshConfigHosts(&w.env); !slices.Equal(got, []string{"jumpy", "plain", "broken"}) {
+		t.Errorf("got %q", got)
+	}
 }
 
 func TestDoctorWarnsAboutJumpHosts(t *testing.T) {
@@ -325,6 +339,30 @@ func TestJumpHostsNeedARealSSH(t *testing.T) {
 	w := newSetup(t)
 	w.withJumpHost(t)
 	if got := jumpHosts(&w.env, ""); got != nil {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestCheckPathNamesTheFirstSSH(t *testing.T) {
+	w := newSetup(t)
+	if c := checkPath(&w.env); c.OK || c.Detail != "the first ssh on PATH is "+filepath.Join(w.realDir, "ssh") {
+		t.Errorf("got %+v", c)
+	}
+	w.setenv(envPath, "")
+	if c := checkPath(&w.env); c.OK || c.Detail != "the first ssh on PATH is nothing" {
+		t.Errorf("without PATH: got %+v", c)
+	}
+}
+
+// Only the env's GIT_CONFIG_GLOBAL counts: without one, git reads HOME's, never this process's.
+func TestGitGlobalIgnoresTheProcessGitConfig(t *testing.T) {
+	w := newSetup(t)
+	mustGit(t, "config", "--file", filepath.Join(w.home, ".gitconfig"), keySSHCommand, sshVerbose)
+	stray := filepath.Join(realTempDir(t), "stray")
+	mustGit(t, "config", "--file", stray, keySSHCommand, "ssh -4")
+	t.Setenv(envGitConfig, stray)
+	w.setenv(envGitConfig, "")
+	if got := gitSetting(&w.env, keySSHCommand); got != sshVerbose {
 		t.Errorf("got %q", got)
 	}
 }
