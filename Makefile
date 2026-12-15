@@ -15,6 +15,8 @@ $(GOLANGCI_LINT):
 
 lint: $(GOLANGCI_LINT)
 	$(GOLANGCI_LINT) run ./...
+	# Files for other platforms only build there.
+	GOOS=linux $(GOLANGCI_LINT) run ./...
 	# tools/icon is excluded from builds (go:build ignore), so ./... doesn't reach it.
 	$(GOLANGCI_LINT) run tools/icon/main.go
 

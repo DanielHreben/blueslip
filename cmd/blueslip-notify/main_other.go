@@ -8,7 +8,10 @@ import (
 	"os"
 )
 
+// unsupportedExit is the exit code on a platform without notifications.
+const unsupportedExit = 2
+
 func main() {
 	fmt.Fprintln(os.Stderr, "blueslip-notify: macOS only")
-	os.Exit(2)
+	os.Exit(unsupportedExit)
 }
