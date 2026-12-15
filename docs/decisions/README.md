@@ -38,9 +38,9 @@ How hard it is to undo, and what would break.
 | [0001](0001-not-a-security-boundary.md) | Blue Slip is not a security boundary | Accepted |
 | [0002](0002-wrap-programs-not-the-socket.md) | Blue Slip wraps ssh and ssh-keygen instead of proxying the key agent's socket | Accepted |
 | [0003](0003-bitwarden-first-behind-a-back-end-interface.md) | Blue Slip supports Bitwarden's SSH agent first, behind a small back-end interface | Accepted |
-| [0004](0004-shared-agent-protocol-code.md) | Back-ends share one implementation of the standard SSH agent protocol | Accepted, not yet implemented |
+| [0004](0004-shared-agent-protocol-code.md) | Back-ends share one implementation of the standard SSH agent protocol | Accepted |
 | [0005](0005-macos-now-linux-left-open.md) | Blue Slip runs on macOS for now, with Linux left open | Accepted |
-| [0006](0006-platform-code-behind-interfaces.md) | Platform-specific code lives behind interfaces, one implementation per platform | Accepted, not yet implemented |
+| [0006](0006-platform-code-behind-interfaces.md) | Platform-specific code lives behind interfaces, one implementation per platform | Accepted |
 | [0007](0007-written-in-go.md) | Blue Slip is written in Go | Accepted |
 | [0008](0008-one-program-several-names.md) | Blue Slip is one program that acts by the name it's called under | Accepted |
 | [0009](0009-go-install-for-now.md) | Blue Slip is installed from source with go install, for now | Accepted |
@@ -62,10 +62,10 @@ How hard it is to undo, and what would break.
 | [0025](0025-repeated-refusals.md) | Repeated refusals change the message, and never block | Accepted |
 | [0026](0026-exit-codes-and-messages.md) | Blue Slip's refusals have their own exit codes, and say what to do next | Accepted |
 | [0027](0027-notifier-app.md) | Notices come from a small app built on the owner's Mac | Accepted |
-| [0028](0028-stale-notifier-app.md) | doctor checks that the notifier app matches blueslip's version | Accepted, not yet implemented |
+| [0028](0028-stale-notifier-app.md) | doctor checks that the notifier app matches blueslip's version | Accepted |
 | [0029](0029-notice-content.md) | A notice shows the key and where it goes, who asks from where, and why | Accepted |
 | [0030](0030-key-names.md) | A key's name comes from its public key file, and the key agent is never asked | Accepted |
-| [0031](0031-notifier-interface.md) | Each notifier is a complete implementation of one interface, with no fallback between them | Accepted, not yet implemented |
+| [0031](0031-notifier-interface.md) | Each notifier is a complete implementation of one interface, with no fallback between them | Accepted |
 | [0032](0032-request-log.md) | Every gated request is logged as a line of JSON in a local file, behind a storage interface | Accepted |
 | [0033](0033-stats-and-log.md) | stats and log read the request log and summarise it on the command line | Accepted |
 | [0034](0034-install.md) | install shows every change and asks before making it, and touches only the owner's own files | Accepted |
@@ -74,7 +74,7 @@ How hard it is to undo, and what would break.
 | [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted, not yet implemented |
 | [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |
 | [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
-| [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted, not yet implemented |
+| [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted |
 | [0041](0041-name.md) | The tool is called Blue Slip, and its vocabulary follows the name | Accepted |
 | [0042](0042-homebrew-tap.md) | Blue Slip is also offered through a Homebrew tap, with links that survive upgrades | Accepted, not yet implemented |
-| [0043](0043-storage-interface.md) | Code outside storage knows only the storage interface, including how to show the log | Accepted, not yet implemented |
+| [0043](0043-storage-interface.md) | Code outside storage knows only the storage interface, including how to show the log | Accepted |

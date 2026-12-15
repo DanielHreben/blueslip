@@ -1,7 +1,12 @@
 // Package store keeps reason records and the request log.
 package store
 
-import "time"
+import (
+	"fmt"
+	"time"
+
+	"github.com/DanielHreben/blueslip/internal/setup"
+)
 
 // Reason is a reason an agent recorded before a request.
 type Reason struct {
@@ -46,4 +51,38 @@ type Store interface {
 	MatchReason(folder, key, target string, now time.Time) (*Reason, error)
 	Append(e Entry) error
 	Entries(since time.Time) ([]Entry, error)
+	// Show shows the log to the owner, however suits the store (decision 0043).
+	Show() error
+	// Checks are doctor's checks, each with its own fix.
+	Checks() []setup.Check
+}
+
+// Options is where a store may keep its data.
+type Options struct {
+	Reasons string // a folder for slips
+	Log     string // the request log's path
+}
+
+// Kind is one way of storing slips and the log.
+type Kind struct {
+	Name string
+	New  func(o Options) (Store, error)
+}
+
+// Default is the store used: the only one so far, so there's no setting for it yet.
+const Default = FilesName
+
+// Kinds lists the stores available.
+func Kinds() []Kind {
+	return []Kind{{Name: FilesName, New: func(o Options) (Store, error) { return NewFiles(o.Reasons, o.Log) }}}
+}
+
+// Open builds the store called name.
+func Open(name string, o Options) (Store, error) {
+	for _, k := range Kinds() {
+		if k.Name == name {
+			return k.New(o)
+		}
+	}
+	return nil, fmt.Errorf("unknown store %q", name)
 }

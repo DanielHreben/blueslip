@@ -33,8 +33,12 @@ func Log(env *wrap.Env, args []string, out io.Writer) int {
 	fs.SetOutput(env.Stderr)
 	last := fs.Int("last", defaultLogEntries, "show the last N entries")
 	since := fs.Duration("since", 0, "only entries newer than this (e.g. 2h)")
+	show := fs.Bool("show", false, "show the log the store's own way (on macOS, in TextEdit)")
 	if fs.Parse(args) != nil || env.Store == nil {
 		return exitUsage
+	}
+	if *show {
+		return showLog(env)
 	}
 	from := time.Time{}
 	if *since > 0 {
@@ -53,6 +57,15 @@ func Log(env *wrap.Env, args []string, out io.Writer) int {
 		if err := enc.Encode(&entries[i]); err != nil {
 			continue // the reader went away; keep going as before
 		}
+	}
+	return 0
+}
+
+// showLog shows the log the store's own way (decision 0043).
+func showLog(env *wrap.Env) int {
+	if err := env.Store.Show(); err != nil {
+		outln(env.Stderr, "blueslip:", err)
+		return exitFailed
 	}
 	return 0
 }

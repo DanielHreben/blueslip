@@ -55,10 +55,11 @@ func NewEnv(version string) Env {
 	cfg, cfgErr := config.Load(paths.Config)
 	keep(cfgErr)
 	e := Env{
-		Cfg: cfg, Paths: paths, Notifier: notifierFor(cfg.Notifier, paths.Log), Proc: procinfo.New(),
+		Cfg: cfg, Paths: paths, Proc: procinfo.New(),
 		Now: time.Now, Stderr: os.Stderr, Getenv: os.Getenv, Version: version, PPID: os.Getppid(),
 	}
-	st, storeErr := store.NewFiles(paths.Reasons, paths.Log)
+	errs = append(errs, e.locate()...)
+	st, storeErr := store.Open(store.Default, store.Options{Reasons: paths.Reasons, Log: paths.Log})
 	keep(storeErr)
 	if storeErr == nil {
 		e.Store = st
@@ -69,9 +70,54 @@ func NewEnv(version string) Env {
 	backends, backendErr := openBackends(cfg.KeyAgents)
 	keep(backendErr)
 	e.Backends = backends
-	errs = append(errs, e.locate()...)
+	n, notifyErr := notify.Open(cfg.Notifier, e.notifyOptions())
+	keep(notifyErr)
+	if notifyErr != nil {
+		n = notify.None{}
+	}
+	e.Notifier = n
 	e.CfgErr = errors.Join(errs...)
 	return e
+}
+
+// notifyOptions tells notifiers about this install. A notice shows the log by
+// running blueslip through the link install made, when it leads here, so it
+// keeps working after an upgrade moves the binary.
+func (e *Env) notifyOptions() notify.Options {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		home = "/"
+	}
+	blueslip := e.Self
+	if link := filepath.Join(home, ".local", "bin", "blueslip"); sameFile(link, e.Self) {
+		blueslip = link
+	}
+	return notify.Options{Home: home, Self: e.Self, Blueslip: blueslip, Version: e.Version}
+}
+
+func sameFile(a, b string) bool {
+	fa, err1 := os.Stat(a)
+	fb, err2 := os.Stat(b)
+	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
+}
+
+// locate fills in this binary's path and the working folder, returning what went wrong.
+func (e *Env) locate() []error {
+	var errs []error
+	if self, err := os.Executable(); err == nil {
+		if resolved, evalErr := filepath.EvalSymlinks(self); evalErr == nil {
+			self = resolved // LocalCommand must call "blueslip", not the ssh link
+		}
+		e.Self = self
+	} else {
+		errs = append(errs, err)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		e.Wd = wd
+	} else {
+		errs = append(errs, err)
+	}
+	return errs
 }
 
 // openBackends opens the configured key agents, returning the ones it could open.
@@ -103,46 +149,6 @@ func (e *Env) guardedAgent(socket string) backend.Backend {
 		}
 	}
 	return nil
-}
-
-// notifierFor picks the notifier the config names: the BlueSlip app's if it's
-// installed, else the plain macOS one.
-func notifierFor(name, logPath string) notify.Notifier {
-	switch name {
-	case noneValue:
-		return notify.NewNone()
-	case "macos":
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return notify.NewMacOS()
-		}
-		app := filepath.Join(home, "Applications", "BlueSlip.app")
-		if fileExists(filepath.Join(app, "Contents", "MacOS", "blueslip-notify")) {
-			return notify.NewApp(app, logPath)
-		}
-		return notify.NewMacOS()
-	default:
-		return notify.NewMacOS()
-	}
-}
-
-// locate fills in this binary's path and the working folder, returning what went wrong.
-func (e *Env) locate() []error {
-	var errs []error
-	if self, err := os.Executable(); err == nil {
-		if resolved, evalErr := filepath.EvalSymlinks(self); evalErr == nil {
-			self = resolved // LocalCommand must call "blueslip", not the ssh link
-		}
-		e.Self = self
-	} else {
-		errs = append(errs, err)
-	}
-	if wd, err := os.Getwd(); err == nil {
-		e.Wd = wd
-	} else {
-		errs = append(errs, err)
-	}
-	return errs
 }
 
 func fileExists(p string) bool {

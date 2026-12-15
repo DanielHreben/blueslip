@@ -1,8 +1,8 @@
 // Command blueslip-notify is the binary inside BlueSlip.app. blueslip launches
 // it to post a notification; macOS launches it again when the owner clicks
-// one, to open the log.
+// one, to show the log by running `<blueslip> log --show`.
 //
-//	blueslip-notify post <title> <subtitle> <body> <log>
+//	blueslip-notify post <title> <subtitle> <body> <blueslip>
 //	blueslip-notify check      prints authorized, denied or not-determined
 //	blueslip-notify            (launched by macOS) handles a click
 package main
@@ -10,7 +10,7 @@ package main
 /*
 #cgo CFLAGS: -x objective-c -fobjc-arc
 #cgo LDFLAGS: -framework Foundation -framework AppKit -framework UserNotifications
-void bnPost(const char *title, const char *subtitle, const char *body, const char *log);
+void bnPost(const char *title, const char *subtitle, const char *body, const char *blueslip);
 void bnCheck(void);
 void bnRespond(void);
 // Implemented in notify_darwin.m.
@@ -35,7 +35,7 @@ func main() {
 	case len(args) == 0:
 		C.bnRespond()
 	default:
-		fmt.Fprintln(os.Stderr, "usage: blueslip-notify post <title> <subtitle> <body> <log> | check")
+		fmt.Fprintln(os.Stderr, "usage: blueslip-notify post <title> <subtitle> <body> <blueslip> | check")
 		os.Exit(usageExit)
 	}
 }

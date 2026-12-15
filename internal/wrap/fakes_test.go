@@ -15,6 +15,7 @@ import (
 	"github.com/DanielHreben/blueslip/internal/notify"
 	"github.com/DanielHreben/blueslip/internal/procinfo"
 	"github.com/DanielHreben/blueslip/internal/runner"
+	"github.com/DanielHreben/blueslip/internal/setup"
 	"github.com/DanielHreben/blueslip/internal/store"
 )
 
@@ -36,7 +37,9 @@ func (n *fakeNotifier) Post(m notify.Notification) error {
 	n.mu.Unlock()
 	return nil
 }
-func (*fakeNotifier) Test() error { return nil }
+func (*fakeNotifier) Name() string                   { return "fake" }
+func (*fakeNotifier) Setup() ([]setup.Change, error) { return nil, nil }
+func (*fakeNotifier) Checks() []setup.Check          { return nil }
 
 type fakeProc struct {
 	anc []procinfo.Proc

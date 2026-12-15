@@ -1,6 +1,6 @@
 # 0040. Several key agents can be guarded at once, each listed with its back-end and socket
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

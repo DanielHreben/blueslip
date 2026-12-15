@@ -8,12 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
-	"github.com/DanielHreben/blueslip/internal/appbundle"
-	"github.com/DanielHreben/blueslip/internal/notify"
+	"github.com/DanielHreben/blueslip/internal/setup"
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
@@ -41,31 +39,11 @@ func homeOf(env *wrap.Env) string {
 
 func binDir(env *wrap.Env) string { return filepath.Join(homeOf(env), ".local", "bin") }
 
-// AppPath is where BlueSlip.app (the notifier) lives.
-func AppPath(env *wrap.Env) string { return filepath.Join(homeOf(env), "Applications", "BlueSlip.app") }
-
 // mkdirShared makes dir and its parents, readable by everyone like the folders around it.
 func mkdirShared(dir string) error {
 	//nolint:gosec,wrapcheck // G301: these folders are meant to be traversable by other programs; the PathError names dir
 	return os.MkdirAll(dir, sharedDirMode)
 }
-
-// newAppNotifier builds the notifier for a freshly installed app; tests replace it.
-//
-//nolint:gochecknoglobals // a test seam: tests swap in a fake so no real notifier or app is built
-var newAppNotifier = func(app, log string) notify.Notifier { return notify.NewApp(app, log) }
-
-// bundleBuilder builds BlueSlip.app; tests replace Run.
-//
-//nolint:gochecknoglobals // a test seam: tests swap Run so no real build tools run
-var bundleBuilder = appbundle.Builder{Run: func(name string, args ...string) error {
-	// Building the app means running the build tools by name; that is what Run is for.
-	out, err := exec.CommandContext(context.Background(), name, args...).CombinedOutput() //nolint:gosec // G204: see above
-	if err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}}
 
 // gitGlobal runs `git config --global …` against the env's HOME.
 func gitGlobal(env *wrap.Env, args ...string) (string, error) {
@@ -125,17 +103,8 @@ func realOn(env *wrap.Env, configured, name string) (string, error) {
 	return "", fmt.Errorf("no %s on PATH besides blueslip", name)
 }
 
-// Check is one line of doctor's report.
-type Check struct {
-	Name     string
-	OK       bool
-	Detail   string
-	Fix      string
-	WarnOnly bool
-}
-
-func checks(env *wrap.Env) []Check {
-	cs := []Check{
+func checks(env *wrap.Env) []setup.Check {
+	cs := []setup.Check{
 		checkConfig(env),
 		checkPath(env),
 		checkCopyTools(env),
@@ -144,43 +113,40 @@ func checks(env *wrap.Env) []Check {
 	realBins := checkRealBinaries(env)
 	cs = append(cs, realBins.check)
 	cs = append(cs, checkBackends(env)...)
-	cs = append(cs, checkStore(env))
-	if app, ok := checkApp(env); ok {
-		cs = append(cs, app)
-	}
-	cs = append(cs, checkNotices(env))
+	cs = append(cs, checkStore(env)...)
+	cs = append(cs, env.Notifier.Checks()...)
 	if jumps, ok := checkJumpHosts(env, realBins.ssh); ok {
 		cs = append(cs, jumps)
 	}
 	return cs
 }
 
-func checkConfig(env *wrap.Env) Check {
+func checkConfig(env *wrap.Env) setup.Check {
 	if env.CfgErr != nil {
-		return Check{
+		return setup.Check{
 			Name: "config", Detail: env.CfgErr.Error(),
 			Fix: "fix " + env.Paths.Config + " (or remove it for the defaults)",
 		}
 	}
-	return Check{Name: "config", OK: true, Detail: fmt.Sprintf("%s (mode: %s)", env.Paths.Config, env.Cfg.Mode)}
+	return setup.Check{Name: "config", OK: true, Detail: fmt.Sprintf("%s (mode: %s)", env.Paths.Config, env.Cfg.Mode)}
 }
 
-func checkPath(env *wrap.Env) Check {
+func checkPath(env *wrap.Env) setup.Check {
 	all := lookAll(env, "ssh")
 	if len(all) == 0 || !sameFile(all[0], env.Self) {
 		first := "nothing"
 		if len(all) > 0 {
 			first = all[0]
 		}
-		return Check{
+		return setup.Check{
 			Name: "PATH", Detail: "the first ssh on PATH is " + first,
 			Fix: fmt.Sprintf(fixOnPath, binDir(env)),
 		}
 	}
-	return Check{Name: "PATH", OK: true, Detail: all[0] + " → blueslip, before the real ssh"}
+	return setup.Check{Name: "PATH", OK: true, Detail: all[0] + " → blueslip, before the real ssh"}
 }
 
-func checkCopyTools(env *wrap.Env) Check {
+func checkCopyTools(env *wrap.Env) setup.Check {
 	var faults []string
 	for _, name := range []string{"scp", "sftp"} {
 		if all := lookAll(env, name); len(all) == 0 || !sameFile(all[0], env.Self) {
@@ -188,28 +154,28 @@ func checkCopyTools(env *wrap.Env) Check {
 		}
 	}
 	if len(faults) > 0 {
-		return Check{
+		return setup.Check{
 			Name:   "scp, sftp",
 			Detail: strings.Join(faults, ", ") + " not reached through blueslip (they start ssh by full path)",
 			Fix:    fmt.Sprintf(fixOnPath, binDir(env)),
 		}
 	}
-	return Check{Name: "scp, sftp", OK: true, Detail: "→ blueslip, which gives them its ssh"}
+	return setup.Check{Name: "scp, sftp", OK: true, Detail: "→ blueslip, which gives them its ssh"}
 }
 
-func checkGit(env *wrap.Env) Check {
+func checkGit(env *wrap.Env) setup.Check {
 	prog := gitSetting(env, "gpg.ssh.program")
 	sshCmd := gitSetting(env, "core.sshCommand")
 	// The link matters too: argv[0] decides what blueslip does.
 	if !sameFile(prog, env.Self) || filepath.Base(prog) != "blueslip-sign" ||
 		!sameFile(sshCmd, env.Self) || filepath.Base(sshCmd) != "ssh" {
-		return Check{
+		return setup.Check{
 			Name:   "git",
 			Detail: fmt.Sprintf("gpg.ssh.program=%q core.sshCommand=%q", prog, sshCmd),
 			Fix:    fixInstall,
 		}
 	}
-	return Check{
+	return setup.Check{
 		Name: "git", OK: true,
 		Detail: "gpg.ssh.program → blueslip-sign, core.sshCommand → ssh (both blueslip)",
 	}
@@ -217,7 +183,7 @@ func checkGit(env *wrap.Env) Check {
 
 // realBinaries is the "real binaries" check along with the real ssh it found, or "" when there is none.
 type realBinaries struct {
-	check Check
+	check setup.Check
 	ssh   string
 }
 
@@ -225,30 +191,30 @@ func checkRealBinaries(env *wrap.Env) realBinaries {
 	rs, err1 := realOn(env, env.Cfg.RealSSH, "ssh")
 	rk, err2 := realOn(env, env.Cfg.RealSSHKeygen, "ssh-keygen")
 	if err1 != nil || err2 != nil {
-		return realBinaries{ssh: rs, check: Check{
+		return realBinaries{ssh: rs, check: setup.Check{
 			Name: "real binaries", Detail: fmt.Sprint(firstErr(err1, err2)),
 			Fix: "install OpenSSH, or set real_ssh / real_ssh_keygen in the config",
 		}}
 	}
-	return realBinaries{ssh: rs, check: Check{Name: "real binaries", OK: true, Detail: rs + ", " + rk}}
+	return realBinaries{ssh: rs, check: setup.Check{Name: "real binaries", OK: true, Detail: rs + ", " + rk}}
 }
 
 // checkBackends checks that each guarded key agent answers.
-func checkBackends(env *wrap.Env) []Check {
-	cs := make([]Check, 0, len(env.Backends))
+func checkBackends(env *wrap.Env) []setup.Check {
+	cs := make([]setup.Check, 0, len(env.Backends))
 	for _, b := range env.Backends {
 		ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
 		keys, err := b.Health(ctx)
 		cancel()
 		if err != nil {
-			cs = append(cs, Check{
+			cs = append(cs, setup.Check{
 				Name:   "key agent",
 				Detail: fmt.Sprintf("%s: %v", b.Name(), err),
 				Fix:    "start the key agent and unlock it, or fix its socket in the config's [[key_agent]]",
 			})
 			continue
 		}
-		cs = append(cs, Check{
+		cs = append(cs, setup.Check{
 			Name: "key agent", OK: true,
 			Detail: fmt.Sprintf("%s at %s answers, %d keys (%s)", b.Name(), b.Socket(), len(keys), strings.Join(keys, ", ")),
 		})
@@ -256,55 +222,25 @@ func checkBackends(env *wrap.Env) []Check {
 	return cs
 }
 
-func checkStore(env *wrap.Env) Check {
+// checkStore is the store's own checks, or why there's no store.
+func checkStore(env *wrap.Env) []setup.Check {
 	if env.Store == nil {
-		return Check{
+		return []setup.Check{{
 			Name: "store, log", Detail: fmt.Sprintf("%v", env.CfgErr),
 			Fix: "make " + env.Paths.Reasons + " and " + filepath.Dir(env.Paths.Log) +
 				" writable (or allow them in your sandbox)",
-		}
+		}}
 	}
-	return Check{Name: "store, log", OK: true, Detail: env.Paths.Reasons + ", " + env.Paths.Log}
-}
-
-// checkApp checks BlueSlip.app, which only the macOS notifier on macOS needs; ok is false when it isn't needed.
-func checkApp(env *wrap.Env) (Check, bool) {
-	if runtime.GOOS != "darwin" || env.Cfg.Notifier != "macos" {
-		return Check{}, false
-	}
-	if _, err := os.Stat(filepath.Join(AppPath(env), "Contents", "MacOS", appbundle.Executable)); err != nil {
-		return Check{
-			Name:   "BlueSlip.app",
-			Detail: AppPath(env) + " is missing (notices fall back to Script Editor's)",
-			Fix:    fixInstall,
-		}, true
-	}
-	return Check{Name: "BlueSlip.app", OK: true, Detail: AppPath(env)}, true
-}
-
-func checkNotices(env *wrap.Env) Check {
-	_, isApp := env.Notifier.(*notify.App)
-	if err := env.Notifier.Test(); err != nil {
-		fix := "allow notifications for Script Editor / osascript in System Settings"
-		if isApp {
-			fix = "System Settings → Notifications → Blue Slip: Allow notifications, style Alerts"
-		}
-		return Check{Name: "notices", Detail: err.Error(), Fix: fix}
-	}
-	detail := "test notice posted"
-	if isApp {
-		detail = "notifications allowed"
-	}
-	return Check{Name: "notices", OK: true, Detail: detail}
+	return env.Store.Checks()
 }
 
 // checkJumpHosts warns about ProxyJump hosts; ok is false when there are none.
-func checkJumpHosts(env *wrap.Env, realSSH string) (Check, bool) {
+func checkJumpHosts(env *wrap.Env, realSSH string) (setup.Check, bool) {
 	jumps := jumpHosts(env, realSSH)
 	if len(jumps) == 0 {
-		return Check{}, false
+		return setup.Check{}, false
 	}
-	return Check{
+	return setup.Check{
 		Name: "jump hosts", WarnOnly: true, Detail: "ProxyJump on " + strings.Join(jumps, ", "),
 		Fix: "the jump leg isn't wrapped: its prompt follows the final host's notice, " +
 			"or comes with none when that host isn't gated",
@@ -387,10 +323,9 @@ type installPlan struct {
 	env      *wrap.Env
 	bin      string
 	links    []string
-	settings [][2]string // git config key and the value to give it
-	notifier string      // the blueslip-notify binary the app is built from
-	buildApp bool
-	todo     []string // each change, worded for the owner
+	settings [][2]string    // git config key and the value to give it
+	notifier []setup.Change // what the notifier needs set up
+	todo     []string       // each change, worded for the owner
 }
 
 func (p *installPlan) linked(l string) bool {
@@ -413,18 +348,17 @@ func (p *installPlan) planLinks(out io.Writer) bool {
 	return true
 }
 
-// planApp adds building the app; ok is false (with the reason printed) when blueslip-notify is missing.
-func (p *installPlan) planApp(out io.Writer) bool {
-	if !p.buildApp {
-		return true
-	}
-	if _, err := os.Stat(p.notifier); err != nil {
-		outf(out, "blueslip: no %s next to %s; install it with: "+
-			"go install github.com/DanielHreben/blueslip/cmd/blueslip-notify@latest\n",
-			appbundle.Executable, p.env.Self)
+// planNotifier adds what the notifier needs set up; ok is false (with the reason printed) when it can't be.
+func (p *installPlan) planNotifier(out io.Writer) bool {
+	changes, err := p.env.Notifier.Setup()
+	if err != nil {
+		outf(out, "blueslip: notifier %s: %v\n", p.env.Notifier.Name(), err)
 		return false
 	}
-	p.todo = append(p.todo, "build "+AppPath(p.env)+" (notifications; macOS asks once to allow them)")
+	p.notifier = changes
+	for _, c := range changes {
+		p.todo = append(p.todo, c.Describe)
+	}
 	return true
 }
 
@@ -477,20 +411,11 @@ func (p *installPlan) apply(out io.Writer) bool {
 			return false
 		}
 	}
-	if p.buildApp {
-		return p.buildNotifierApp(out)
-	}
-	return true
-}
-
-func (p *installPlan) buildNotifierApp(out io.Writer) bool {
-	if err := mkdirShared(filepath.Dir(AppPath(p.env))); err != nil {
-		outln(out, "blueslip:", err)
-		return false
-	}
-	if err := bundleBuilder.Build(AppPath(p.env), p.notifier, p.env.Version); err != nil {
-		outln(out, "blueslip: building the app:", err)
-		return false
+	for _, c := range p.notifier {
+		if _, err := c.Apply(); err != nil {
+			outln(out, "blueslip:", err)
+			return false
+		}
 	}
 	return true
 }
@@ -508,10 +433,8 @@ func Install(env *wrap.Env, args []string, in io.Reader, out io.Writer) int {
 			ssh, sign, filepath.Join(bin, "blueslip"), filepath.Join(bin, "scp"), filepath.Join(bin, "sftp"),
 		},
 		settings: [][2]string{{"gpg.ssh.program", sign}, {"core.sshCommand", ssh}},
-		notifier: filepath.Join(filepath.Dir(env.Self), appbundle.Executable),
-		buildApp: runtime.GOOS == "darwin" && env.Cfg.Notifier == "macos",
 	}
-	if !p.planLinks(out) || !p.planApp(out) {
+	if !p.planLinks(out) || !p.planNotifier(out) {
 		return exitFailed
 	}
 	p.planSettings()
@@ -519,11 +442,6 @@ func Install(env *wrap.Env, args []string, in io.Reader, out io.Writer) int {
 		p.list(out)
 		if !yes && !askOwner(in, out) || !p.apply(out) {
 			return exitFailed
-		}
-		if p.buildApp {
-			checked := *env
-			checked.Notifier = newAppNotifier(AppPath(env), env.Paths.Log) // doctor below checks the new app
-			env = &checked
 		}
 	}
 	outln(out)

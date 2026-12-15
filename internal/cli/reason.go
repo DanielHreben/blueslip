@@ -78,7 +78,7 @@ func quoteArgs(args []string) string {
 
 func usage(env *wrap.Env) int {
 	outln(env.Stderr, `usage: blueslip lodge "<why>" [--key K] [--to HOST] [--repo PATH] [--ttl D]`)
-	outln(env.Stderr, "       blueslip doctor | install | log | stats | hook claude-code")
+	outln(env.Stderr, "       blueslip doctor | install | log [--last N] [--since D] [--show] | stats | hook claude-code")
 	return exitUsage
 }
 

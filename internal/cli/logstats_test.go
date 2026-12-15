@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -75,5 +76,32 @@ func TestStatsCountsWouldRefuseAsPrompt(t *testing.T) {
 	Stats(&te.env, nil, &out)
 	if !strings.Contains(out.String(), "prompts 1") {
 		t.Fatalf("%s", out.String())
+	}
+}
+
+// showingStore records Show calls and fails them with err.
+type showingStore struct {
+	store.Store
+
+	shown int
+	err   error
+}
+
+func (s *showingStore) Show() error { s.shown++; return s.err }
+
+func TestLogShow(t *testing.T) {
+	te := newEnv(t)
+	st := &showingStore{Store: te.env.Store}
+	te.env.Store = st
+	var out bytes.Buffer
+	if code := Log(&te.env, []string{"--show"}, &out); code != 0 || st.shown != 1 || out.Len() != 0 {
+		t.Fatalf("exit %d, shown %d, out %q", code, st.shown, out.String())
+	}
+	st.err = errors.New("no editor")
+	var errOut bytes.Buffer
+	te.env.Stderr = &errOut
+	code := Log(&te.env, []string{"--show"}, &out)
+	if code != exitFailed || !strings.Contains(errOut.String(), "no editor") {
+		t.Fatalf("exit %d: %q", code, errOut.String())
 	}
 }

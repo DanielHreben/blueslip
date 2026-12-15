@@ -1,6 +1,6 @@
 # 0006. Platform-specific code lives behind interfaces, one implementation per platform
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

@@ -63,17 +63,25 @@ func TestShortFolder(t *testing.T) {
 	}
 }
 
-func TestAppleScriptEscaping(t *testing.T) {
-	got := appleScript(Notification{Title: `a "t"`, Subtitle: "s", Body: `say \"hi\"`})
-	want := `display notification "say \\\"hi\\\"" with title "a \"t\"" subtitle "s"`
-	if got != want {
-		t.Fatalf("\n got %s\nwant %s", got, want)
-	}
-}
-
 func TestNoticeNamesTheAgent(t *testing.T) {
 	n := Notice(&Request{Key: "work-key", Target: "server", App: agentApp, Folder: "/x/webapp", Agent: "bitwarden"})
 	if n.Subtitle != "claude · webapp · bitwarden" {
 		t.Errorf("subtitle %q", n.Subtitle)
+	}
+}
+
+func TestNoneAndOpen(t *testing.T) {
+	n, err := Open(NoneName, Options{})
+	if err != nil || n.Name() != NoneName || n.Post(Notification{}) != nil {
+		t.Fatalf("none: %v %v", n, err)
+	}
+	if changes, err := n.Setup(); changes != nil || err != nil {
+		t.Fatalf("setup: %v %v", changes, err)
+	}
+	if cs := n.Checks(); len(cs) != 1 || !cs[0].OK {
+		t.Fatalf("checks: %+v", cs)
+	}
+	if _, err := Open("pigeon", Options{}); err == nil || !strings.Contains(err.Error(), "none") {
+		t.Fatalf("unknown: %v", err)
 	}
 }

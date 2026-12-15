@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/DanielHreben/blueslip/internal/setup"
 )
 
 const (
@@ -21,6 +23,9 @@ const (
 	scanStartBytes     = 64 * 1024
 	scanMaxLineBytes   = 4 << 20 // 4 MiB: the longest log line readEntries accepts
 )
+
+// FilesName is the store that keeps everything in files.
+const FilesName = "files"
 
 // Files keeps one JSON file per reason and the log as JSON lines.
 type Files struct {
@@ -36,16 +41,31 @@ func discard(error) {}
 
 // NewFiles creates the folders if needed and checks both can be written.
 func NewFiles(reasonsDir, logPath string) (*Files, error) {
-	for _, d := range []string{reasonsDir, filepath.Dir(logPath)} {
+	f := &Files{reasons: reasonsDir, log: logPath, MaxLogBytes: defaultMaxLogBytes}
+	for _, d := range f.dirs() {
 		if err := os.MkdirAll(d, dirMode); err != nil {
 			return nil, fmt.Errorf("can't create %s: %w", d, err)
 		}
-		if err := unix.Access(d, unix.W_OK); err != nil { // checks without writing
-			return nil, fmt.Errorf("can't write in %s: %w", d, err)
-		}
 	}
-	return &Files{reasons: reasonsDir, log: logPath, MaxLogBytes: defaultMaxLogBytes}, nil
+	if err := f.writable(); err != nil {
+		return nil, err
+	}
+	return f, nil
 }
+
+// Checks checks that slips and the log can still be written.
+func (f *Files) Checks() []setup.Check {
+	if err := f.writable(); err != nil {
+		return []setup.Check{{
+			Name: storeCheck, Detail: err.Error(),
+			Fix: "make " + f.reasons + " and " + filepath.Dir(f.log) + " writable (or allow them in your sandbox)",
+		}}
+	}
+	return []setup.Check{{Name: storeCheck, OK: true, Detail: f.reasons + ", " + f.log}}
+}
+
+// storeCheck is the name of doctor's check of the store.
+const storeCheck = "store, log"
 
 // PutReason writes the reason atomically (temp file, then rename).
 //
@@ -207,4 +227,16 @@ func readEntries(path string, since time.Time) ([]Entry, error) {
 		return out, fmt.Errorf("can't read %s: %w", path, err)
 	}
 	return out, nil
+}
+
+func (f *Files) dirs() []string { return []string{f.reasons, filepath.Dir(f.log)} }
+
+// writable checks, without writing, that both folders can be written.
+func (f *Files) writable() error {
+	for _, d := range f.dirs() {
+		if err := unix.Access(d, unix.W_OK); err != nil {
+			return fmt.Errorf("can't write in %s: %w", d, err)
+		}
+	}
+	return nil
 }

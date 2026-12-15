@@ -11,6 +11,7 @@ import (
 
 	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/notify"
+	"github.com/DanielHreben/blueslip/internal/setup"
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
@@ -26,10 +27,25 @@ func (b backendOK) Health(context.Context) ([]string, error) {
 	return []string{keyName}, nil
 }
 
-type notifierErr struct{ err error }
+const noticesCheck = "notices"
 
-func (notifierErr) Post(notify.Notification) error { return nil }
-func (n notifierErr) Test() error                  { return n.err }
+// fakeNotifier needs whatever setup changes it's given, and its one check
+// fails with err.
+type fakeNotifier struct {
+	err      error
+	setupErr error
+	changes  []setup.Change
+}
+
+func (*fakeNotifier) Name() string                     { return "fake" }
+func (*fakeNotifier) Post(notify.Notification) error   { return nil }
+func (n *fakeNotifier) Setup() ([]setup.Change, error) { return n.changes, n.setupErr }
+func (n *fakeNotifier) Checks() []setup.Check {
+	if n.err != nil {
+		return []setup.Check{{Name: noticesCheck, Detail: n.err.Error(), Fix: "fix it"}}
+	}
+	return []setup.Check{{Name: noticesCheck, OK: true, Detail: "fine"}}
+}
 
 type setupWorld struct {
 	env                 wrap.Env
@@ -58,17 +74,7 @@ func newSetup(t *testing.T) *setupWorld {
 	w.env.Getenv = func(k string) string { return vars[k] }
 	w.env.Self = w.self
 	w.env.Backends = []backend.Backend{backendOK{}}
-	w.env.Notifier = notifierErr{}
-	bundleBuilder.AllowTemp = true
-	bundleBuilder.Run = func(string, ...string) error { return nil }
-	newAppNotifier = func(string, string) notify.Notifier { return notifierErr{} }
-	return w
-}
-
-// withNotifier puts a fake blueslip-notify next to the fake blueslip.
-func (w *setupWorld) withNotifier(t *testing.T) *setupWorld {
-	t.Helper()
-	mustWriteExecutable(t, filepath.Join(filepath.Dir(w.self), "blueslip-notify"), "n")
+	w.env.Notifier = &fakeNotifier{}
 	return w
 }
 
@@ -79,7 +85,7 @@ func (w *setupWorld) gitGet(t *testing.T, key string) string {
 }
 
 func TestInstallAsksAndApplies(t *testing.T) {
-	w := newSetup(t).withNotifier(t)
+	w := newSetup(t)
 	var out bytes.Buffer
 	code := Install(&w.env, nil, strings.NewReader("y\n"), &out)
 	if code != 0 {
@@ -134,7 +140,7 @@ func TestInstallRefusesForeignFile(t *testing.T) {
 }
 
 func TestDoctorAllOK(t *testing.T) {
-	w := newSetup(t).withNotifier(t)
+	w := newSetup(t)
 	Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
 	var out bytes.Buffer
 	if code := Doctor(&w.env, &out); code != 0 {
@@ -162,13 +168,13 @@ func TestDoctorReportsEachFault(t *testing.T) {
 			return nil
 		},
 		"store, log": func(w *setupWorld) error { w.env.Store = nil; return nil },
-		"notices": func(w *setupWorld) error {
-			w.env.Notifier = notifierErr{err: errors.New("osascript failed")}
+		noticesCheck: func(w *setupWorld) error {
+			w.env.Notifier = &fakeNotifier{err: errors.New("osascript failed")}
 			return nil
 		},
 	}
 	for name, breakIt := range cases {
-		w := newSetup(t).withNotifier(t)
+		w := newSetup(t)
 		Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
 		if err := breakIt(w); err != nil {
 			t.Fatal(err)
@@ -189,47 +195,52 @@ func TestDoctorReportsEachFault(t *testing.T) {
 	}
 }
 
-func TestInstallBuildsTheApp(t *testing.T) {
+func TestInstallAppliesNotifierSetup(t *testing.T) {
 	w := newSetup(t)
-	mustWriteExecutable(t, filepath.Join(filepath.Dir(w.self), "blueslip-notify"), "notifier")
+	applied := false
+	w.env.Notifier = &fakeNotifier{changes: []setup.Change{{
+		Describe: "build the notifier",
+		Apply:    func() (setup.Record, error) { applied = true; return setup.Record{}, nil },
+	}}}
 	var out bytes.Buffer
 	if code := Install(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
-	app := filepath.Join(w.home, "Applications", "BlueSlip.app")
-	notifierCopy := filepath.Join(app, "Contents", "MacOS", "blueslip-notify")
-	if b, err := readFile(notifierCopy); err != nil || string(b) != "notifier" {
-		t.Fatalf("app binary: %q %v\n%s", b, err, out.String())
+	if !applied || !strings.Contains(out.String(), "  build the notifier") {
+		t.Errorf("applied %v:\n%s", applied, out.String())
 	}
-	if !strings.Contains(out.String(), "build "+app) {
-		t.Errorf("didn't list the app among the changes:\n%s", out.String())
+}
+
+func TestInstallStopsWhenNotifierSetupFails(t *testing.T) {
+	w := newSetup(t)
+	w.env.Notifier = &fakeNotifier{changes: []setup.Change{{
+		Describe: "build the notifier",
+		Apply:    func() (setup.Record, error) { return setup.Record{}, errors.New("codesign refused") },
+	}}}
+	var out bytes.Buffer
+	if code := Install(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 1 ||
+		!strings.Contains(out.String(), "codesign refused") {
+		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
 }
 
 func TestInstallWithoutNotifierSaysHow(t *testing.T) {
 	w := newSetup(t)
+	w.env.Notifier = &fakeNotifier{setupErr: errors.New("no blueslip-notify; go install it")}
 	var out bytes.Buffer
 	code := Install(&w.env, []string{flagYes}, strings.NewReader(""), &out)
-	if code != 1 || !strings.Contains(out.String(), "cmd/blueslip-notify") {
+	if code != 1 || !strings.Contains(out.String(), "notifier fake: no blueslip-notify") {
 		t.Fatalf("exit %d:\n%s", code, out.String())
 	}
-}
-
-func TestDoctorReportsMissingApp(t *testing.T) {
-	w := newSetup(t)
-	mustWriteExecutable(t, filepath.Join(filepath.Dir(w.self), "blueslip-notify"), "n")
-	Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
-	mustRemoveAll(t, filepath.Join(w.home, "Applications", "BlueSlip.app"))
-	var out bytes.Buffer
-	if code := Doctor(&w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL BlueSlip.app") {
-		t.Fatalf("exit %d:\n%s", code, out.String())
+	if _, err := os.Lstat(filepath.Join(w.home, ".local", "bin", "ssh")); !os.IsNotExist(err) {
+		t.Error("changed something before refusing")
 	}
 }
 
 func TestDoctorGitNeedsTheRightLinks(t *testing.T) {
 	// Any link reaches blueslip, but only blueslip-sign signs and only ssh connects.
 	for key, link := range map[string]string{"gpg.ssh.program": "blueslip", "core.sshCommand": "blueslip-sign"} {
-		w := newSetup(t).withNotifier(t)
+		w := newSetup(t)
 		Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
 		gitconfig := filepath.Join(w.home, ".gitconfig")
 		mustGit(t, nil, "config", "--file", gitconfig, key, filepath.Join(w.home, ".local", "bin", link))

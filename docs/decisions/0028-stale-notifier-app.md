@@ -1,6 +1,6 @@
 # 0028. doctor checks that the notifier app matches blueslip's version
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

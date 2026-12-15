@@ -2,8 +2,11 @@
 package notify
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/DanielHreben/blueslip/internal/setup"
 )
 
 // Notification is what a notifier shows.
@@ -11,11 +14,56 @@ type Notification struct {
 	Title, Subtitle, Body string
 }
 
-// Notifier posts notices.
+// Notifier is everything about one way of showing notices (decision 0031):
+// posting, what install has to set up, and doctor's checks, which include
+// testing that notices get through. Each stands alone: there's no fallback
+// from one to another.
 type Notifier interface {
+	Name() string
+	// Post shows n without waiting for the owner.
 	Post(n Notification) error
-	Test() error
+	// Setup is what install should change for notices to work; none when
+	// they already do. An error means install can't set it up.
+	Setup() ([]setup.Change, error)
+	// Checks are doctor's checks, each with its own fix.
+	Checks() []setup.Check
 }
+
+// Options is what a notifier may need to know about this install.
+type Options struct {
+	Home     string // the owner's home folder
+	Self     string // this binary's resolved path; blueslip-notify is installed next to it
+	Blueslip string // the path a notice runs to show the log: blueslip log --show
+	Version  string // blueslip's version
+}
+
+// Kind is one notifier this platform offers.
+type Kind struct {
+	Name string
+	New  func(o Options) Notifier
+}
+
+// Names lists the notifiers this platform offers.
+func Names() []string {
+	names := make([]string, 0, len(Kinds()))
+	for _, k := range Kinds() {
+		names = append(names, k.Name)
+	}
+	return names
+}
+
+// Open builds the notifier called name.
+func Open(name string, o Options) (Notifier, error) {
+	for _, k := range Kinds() {
+		if k.Name == name {
+			return k.New(o), nil
+		}
+	}
+	return nil, fmt.Errorf("unknown notifier %q: this platform has %s", name, strings.Join(Names(), ", "))
+}
+
+// noticesCheck is the name of doctor's check that notices get through.
+const noticesCheck = "notices"
 
 // Request describes the key request a notice is about.
 type Request struct {
@@ -69,10 +117,24 @@ func ShortFolder(p string) string {
 	return filepath.Base(p)
 }
 
-type none struct{}
+// None posts nothing: for machines without a notifier, and for tests.
+type None struct{}
 
-// NewNone returns a notifier that posts nothing (tests, headless machines).
-func NewNone() Notifier { return none{} }
+// Name is "none".
+func (None) Name() string { return NoneName }
 
-func (none) Post(Notification) error { return nil }
-func (none) Test() error             { return nil }
+// Post does nothing.
+func (None) Post(Notification) error { return nil }
+
+// Setup needs nothing.
+func (None) Setup() ([]setup.Change, error) { return nil, nil }
+
+// Checks reports that requests come without a notice.
+func (None) Checks() []setup.Check {
+	return []setup.Check{{Name: noticesCheck, OK: true, Detail: "none: prompts come without a notice"}}
+}
+
+// NoneName is the notifier that shows nothing.
+const NoneName = "none"
+
+func noneKind() Kind { return Kind{Name: NoneName, New: func(Options) Notifier { return None{} }} }

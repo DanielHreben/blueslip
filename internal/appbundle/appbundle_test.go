@@ -104,3 +104,48 @@ func mustRead(t *testing.T, path string) []byte {
 	}
 	return b
 }
+
+// testBundle writes a bundle for version 0.5.0 in a temp folder.
+func testBundle(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "blueslip-notify")
+	mustWrite(t, bin, "binary", 0o755)
+	app := filepath.Join(dir, "BlueSlip.app")
+	if err := writeBundle(app, bin, "0.5.0"); err != nil {
+		t.Fatal(err)
+	}
+	return app
+}
+
+func TestVersionAndIsOurs(t *testing.T) {
+	app := testBundle(t)
+	if v, err := Version(app); err != nil || v != "0.5.0" {
+		t.Fatalf("version %q, %v", v, err)
+	}
+	if !IsOurs(app) {
+		t.Error("our bundle isn't ours")
+	}
+	if _, err := Version(filepath.Join(t.TempDir(), "Missing.app")); err == nil {
+		t.Error("no error for a missing bundle")
+	}
+}
+
+func TestVersionOfOtherPlists(t *testing.T) {
+	app := testBundle(t)
+	plist := filepath.Join(app, "Contents", "Info.plist")
+	for body, want := range map[string]string{
+		"<dict></dict>": "has no",
+		"<key>CFBundleShortVersionString</key><true/>":                    "isn't a string",
+		"<key>CFBundleShortVersionString</key><string>0.5.0":              "isn't a string",
+		"<key>CFBundleIdentifier</key><string>com.example.other</string>": "has no",
+	} {
+		mustWrite(t, plist, body, 0o600)
+		if _, err := Version(app); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", body, err)
+		}
+		if IsOurs(app) {
+			t.Errorf("%s: someone else's bundle is ours", body)
+		}
+	}
+}

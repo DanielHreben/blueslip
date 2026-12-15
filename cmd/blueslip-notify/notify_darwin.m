@@ -4,13 +4,15 @@
 static NSString *const kShowLog = @"SHOW_LOG";
 static NSString *const kCategory = @"BLUESLIP_REQUEST";
 
-static void openLog(NSString *path) {
-	if (path.length == 0) return;
-	NSURL *editor = [NSURL fileURLWithPath:@"/System/Applications/TextEdit.app"];
-	[[NSWorkspace sharedWorkspace] openURLs:@[[NSURL fileURLWithPath:path]]
-	                   withApplicationAtURL:editor
-	                          configuration:[NSWorkspaceOpenConfiguration configuration]
-	                      completionHandler:nil];
+// showLog runs `blueslip log --show`: the store shows the log its own way.
+static void showLog(NSString *blueslip) {
+	if (blueslip.length == 0) return;
+	NSError *err = nil;
+	[NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:blueslip]
+	                            arguments:@[@"log", @"--show"]
+	                                error:&err
+	                   terminationHandler:nil];
+	if (err) fprintf(stderr, "blueslip-notify: %s\n", err.localizedDescription.UTF8String);
 }
 
 static void quitSoon(int code, double seconds) {
@@ -26,7 +28,7 @@ static void quitSoon(int code, double seconds) {
              withCompletionHandler:(void (^)(void))done {
 	NSString *action = r.actionIdentifier;
 	if ([action isEqualToString:kShowLog] || [action isEqualToString:UNNotificationDefaultActionIdentifier]) {
-		openLog(r.notification.request.content.userInfo[@"log"]);
+		showLog(r.notification.request.content.userInfo[@"blueslip"]);
 	}
 	done();
 	quitSoon(0, 1);
@@ -52,10 +54,10 @@ static UNUserNotificationCenter *setup(void) {
 	return center;
 }
 
-void bnPost(const char *title, const char *subtitle, const char *body, const char *log) {
+void bnPost(const char *title, const char *subtitle, const char *body, const char *blueslip) {
 	@autoreleasepool {
 		UNUserNotificationCenter *center = setup();
-		NSString *t = @(title), *s = @(subtitle), *b = @(body), *l = @(log);
+		NSString *t = @(title), *s = @(subtitle), *b = @(body), *bin = @(blueslip);
 		[center requestAuthorizationWithOptions:(UNAuthorizationOptionAlert | UNAuthorizationOptionSound)
 		                      completionHandler:^(BOOL granted, NSError *err) {
 			if (!granted) {
@@ -66,7 +68,7 @@ void bnPost(const char *title, const char *subtitle, const char *body, const cha
 			UNMutableNotificationContent *c = [UNMutableNotificationContent new];
 			c.title = t; c.subtitle = s; c.body = b;
 			c.categoryIdentifier = kCategory;
-			c.userInfo = @{@"log": l};
+			c.userInfo = @{@"blueslip": bin};
 			UNNotificationRequest *req = [UNNotificationRequest requestWithIdentifier:[[NSUUID UUID] UUIDString] content:c trigger:nil];
 			[center addNotificationRequest:req withCompletionHandler:^(NSError *e) {
 				if (e) fprintf(stderr, "blueslip-notify: %s\n", e.localizedDescription.UTF8String);

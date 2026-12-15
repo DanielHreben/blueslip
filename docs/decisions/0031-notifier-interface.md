@@ -1,6 +1,6 @@
 # 0031. Each notifier is a complete implementation of one interface, with no fallback between them
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-13
 
 ## Context

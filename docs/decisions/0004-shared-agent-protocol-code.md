@@ -1,6 +1,6 @@
 # 0004. Back-ends share one implementation of the standard SSH agent protocol
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

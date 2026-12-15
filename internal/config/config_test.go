@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/DanielHreben/blueslip/internal/notify"
 )
 
 func writeFile(t *testing.T, body string) string {
@@ -91,15 +93,18 @@ func TestLoadInvalidIsError(t *testing.T) {
 }
 
 func TestLoadNotifier(t *testing.T) {
-	if Defaults().Notifier != "macos" {
+	if Defaults().Notifier != notify.Default {
 		t.Errorf("default notifier %q", Defaults().Notifier)
 	}
 	c, err := Load(writeFile(t, "notifier = \"none\"\n"))
 	if err != nil || c.Notifier != "none" {
 		t.Fatalf("got %q, %v", c.Notifier, err)
 	}
-	if _, err := Load(writeFile(t, "notifier = \"pigeon\"\n")); err == nil || !strings.Contains(err.Error(), "notifier") {
-		t.Errorf("bad notifier: %v", err)
+	for _, bad := range []string{"pigeon", "macos"} { // macos was the app-or-osascript notifier before 0031
+		c, err := Load(writeFile(t, "notifier = \""+bad+"\"\n"))
+		if err == nil || !strings.Contains(err.Error(), "notifier") || c.Mode != Enforce {
+			t.Errorf("%s: %v, mode %s", bad, err, c.Mode)
+		}
 	}
 }
 

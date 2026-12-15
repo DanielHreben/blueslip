@@ -134,3 +134,39 @@ func infoPlist(version string) string {
 </dict></plist>
 `
 }
+
+// Version is the release the bundle at app was built for, from its Info.plist.
+func Version(app string) (string, error) {
+	return plistString(app, "CFBundleShortVersionString")
+}
+
+// IsOurs reports whether app is a bundle this package built: its Info.plist
+// carries Blue Slip's bundle ID.
+func IsOurs(app string) bool {
+	id, err := plistString(app, "CFBundleIdentifier")
+	return err == nil && id == BundleID
+}
+
+// plistString reads one string value from the bundle's Info.plist, as
+// infoPlist writes it: <key>name</key><string>value</string>.
+func plistString(app, key string) (string, error) {
+	p := filepath.Join(app, "Contents", "Info.plist")
+	b, err := os.ReadFile(p) //nolint:gosec // G304: the bundle's own Info.plist
+	if err != nil {
+		return "", fmt.Errorf("can't read %s: %w", p, err)
+	}
+	_, rest, ok := strings.Cut(string(b), "<key>"+key+"</key>")
+	if !ok {
+		return "", fmt.Errorf("%s has no %s", p, key)
+	}
+	rest = strings.TrimSpace(rest)
+	value, ok := strings.CutPrefix(rest, "<string>")
+	if !ok {
+		return "", fmt.Errorf("%s: %s isn't a string", p, key)
+	}
+	value, _, ok = strings.Cut(value, "</string>")
+	if !ok {
+		return "", fmt.Errorf("%s: %s isn't a string", p, key)
+	}
+	return value, nil
+}

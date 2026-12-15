@@ -45,7 +45,7 @@ func newEnv(t *testing.T) *testEnv {
 	}
 	te := &testEnv{st: st, err: &bytes.Buffer{}, repo: repo, now: time.Date(2026, 11, 10, 14, 0, 0, 0, time.UTC)}
 	te.env = wrap.Env{
-		Cfg: config.Defaults(), Store: st, Notifier: notify.NewNone(), Proc: proc{},
+		Cfg: config.Defaults(), Store: st, Notifier: notify.None{}, Proc: proc{},
 		Now: func() time.Time { return te.now }, Stderr: te.err, Getenv: func(string) string { return "" },
 		Paths: config.Paths{
 			Reasons: filepath.Join(root, "reasons"), Log: filepath.Join(root, "log.jsonl"), Marks: filepath.Join(root, "marks"),
@@ -104,13 +104,6 @@ func mustWriteExecutable(t *testing.T, path, content string) {
 	t.Helper()
 	//nolint:gosec // G306: a fake program must be executable
 	if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func mustRemoveAll(t *testing.T, path string) {
-	t.Helper()
-	if err := os.RemoveAll(path); err != nil {
 		t.Fatal(err)
 	}
 }

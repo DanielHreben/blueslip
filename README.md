@@ -30,14 +30,15 @@ blueslip install   # links ~/.local/bin/ssh, blueslip, blueslip-sign, scp and sf
 blueslip doctor
 ```
 
-`~/.local/bin` must come before the real `ssh` on `PATH`. Settings live in `~/.config/blueslip/config.toml`
+Run `blueslip install` again after every upgrade: it rebuilds the app for the new version, and `blueslip doctor`
+fails until it has. `~/.local/bin` must come before the real `ssh` on `PATH`. Settings live in `~/.config/blueslip/config.toml`
 (all optional):
 
 ```toml
 mode = "log-only"          # or "enforce"
 approval_limit = "2m"      # give up waiting for an approval after this
 reason_ttl = "2m"          # how long a lodged slip lasts
-notifier = "macos"         # BlueSlip.app (falls back to osascript if it's missing), or "none"
+notifier = "app"           # BlueSlip.app, "osascript" (banners that vanish), or "none"
 
 # The key agents to guard. Without this, Bitwarden's agent at its default socket.
 # A table comes after every top-level setting: the keys that follow it belong to it.
@@ -84,14 +85,19 @@ one command from your terminal (logged), or call the real `ssh` by its full path
 ```bash
 blueslip stats     # today: prompts, waits, refusals, requests without a slip
 blueslip log --last 20
+blueslip log --show   # opens the log in TextEdit
 ```
 
 ## Notifications
 
 Notices come from `~/Applications/BlueSlip.app` ("Blue Slip" in Notification settings), a small app `blueslip install`
 builds and signs locally (macOS shows notifications only for an app). macOS asks once to allow them. They use the
-*alert* style, so they stay until you close them; **Show log** (or clicking the notice) opens the request log. The
-title is the key and where it goes, the subtitle the app and folder, the body the reason and the command.
+*alert* style, so they stay until you close them; **Show log** (or clicking the notice) runs `blueslip log --show`. The
+title is the key and where it goes, the subtitle the app and folder, the body the reason and the command. When more
+than one key agent is guarded, the subtitle also names the agent.
+
+There's no fallback between notifiers: if the one the config names can't post, the request warns and `blueslip doctor`
+says why. After upgrading blueslip, run `blueslip install` again: it rebuilds the app, and doctor fails until then.
 
 ## Not covered in 0.4
 

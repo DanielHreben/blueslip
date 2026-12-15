@@ -1,6 +1,6 @@
 # 0043. Code outside storage knows only the storage interface, including how to show the log
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
 
 	"github.com/DanielHreben/blueslip/internal/backend"
+	"github.com/DanielHreben/blueslip/internal/notify"
 )
 
 // Mode says whether requests without a reason are refused.
@@ -43,7 +45,7 @@ type KeyAgent struct {
 type Config struct {
 	Mode                Mode
 	KeyAgents           []KeyAgent
-	Notifier            string // "macos" or "none"
+	Notifier            string // one of notify.Names()
 	RealSSH             string // empty: the first ssh on PATH that isn't blueslip
 	RealSSHKeygen       string // empty: the first ssh-keygen on PATH that isn't blueslip
 	ReasonTTL           time.Duration
@@ -68,7 +70,7 @@ func Defaults() Config {
 	return Config{
 		Mode:                LogOnly,
 		KeyAgents:           []KeyAgent{{Backend: "bitwarden"}},
-		Notifier:            "macos",
+		Notifier:            notify.Default,
 		ReasonTTL:           defaultReasonTTL,
 		ApprovalLimit:       defaultApprovalLimit,
 		EscalationWindow:    defaultEscalationWindow,
@@ -203,8 +205,9 @@ func (f *fileConfig) applyChoices(c *Config, path string) error {
 		}
 	}
 	if f.Notifier != nil {
-		if *f.Notifier != "macos" && *f.Notifier != "none" {
-			return fmt.Errorf("config %s: notifier %q is not macos or none", path, *f.Notifier)
+		if !slices.Contains(notify.Names(), *f.Notifier) {
+			return fmt.Errorf("config %s: notifier %q is not one of %s",
+				path, *f.Notifier, strings.Join(notify.Names(), ", "))
 		}
 		c.Notifier = *f.Notifier
 	}
