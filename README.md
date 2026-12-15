@@ -90,8 +90,8 @@ title is the key and where it goes, the subtitle the app and folder, the body th
 
 ## Not covered in 0.4
 
-- A `ProxyJump` leg is started by the real ssh, so it doesn't go through Blue Slip; its prompt comes without a notice.
-  `doctor` warns about jump hosts.
+- A `ProxyJump` leg is started by the real ssh, so it doesn't go through Blue Slip. Its prompt follows the final host's
+  notice when that host is gated, and comes with none when it isn't. `doctor` warns about jump hosts.
 - Programs that call `/usr/bin/ssh` or the agent socket directly.
 - Linux, Secretive, notices for remote devboxes.
 

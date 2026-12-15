@@ -179,11 +179,15 @@ func checks(env wrap.Env) []Check {
 		}
 		add(Check{Name: "notices", Detail: err.Error(), Fix: fix})
 	} else {
-		add(Check{Name: "notices", OK: true, Detail: "test notice posted"})
+		detail := "test notice posted"
+		if _, isApp := env.Notifier.(*notify.App); isApp {
+			detail = "notifications allowed"
+		}
+		add(Check{Name: "notices", OK: true, Detail: detail})
 	}
 
 	if jumps := jumpHosts(env, rs); len(jumps) > 0 {
-		add(Check{Name: "jump hosts", WarnOnly: true, Detail: "ProxyJump on " + strings.Join(jumps, ", "), Fix: "the jump leg isn't wrapped: its prompt comes without a notice"})
+		add(Check{Name: "jump hosts", WarnOnly: true, Detail: "ProxyJump on " + strings.Join(jumps, ", "), Fix: "the jump leg isn't wrapped: its prompt follows the final host's notice, or comes with none when that host isn't gated"})
 	}
 	return cs
 }
