@@ -112,3 +112,40 @@ func TestCopySFTPValueFlags(t *testing.T) {
 		t.Fatalf("own -S after -B: exit %d", code)
 	}
 }
+
+func TestCopySetupFaults(t *testing.T) {
+	c := newCopy(t)
+	setVar(&c.env, depthVar, "1")
+	if code := Copy(&c.env, "scp", []string{"a", remoteDst}); code != 83 || c.calls() != "" {
+		t.Errorf("nested: exit %d, ran %q", code, c.calls())
+	}
+	c = newCopy(t)
+	remove(t, filepath.Join(c.real, "scp"))
+	setVar(&c.env, "PATH", filepath.Dir(c.link)+":"+c.real) // no system scp either
+	if code := Copy(&c.env, "scp", []string{"a", remoteDst}); code != 83 || !strings.Contains(c.err.String(), "no real") {
+		t.Errorf("no real scp: exit %d: %s", code, c.err)
+	}
+	c = newCopy(t)
+	remove(t, c.env.Self)
+	if code := Copy(&c.env, "scp", []string{"a", remoteDst}); code != 83 || c.calls() != "" {
+		t.Errorf("no blueslip: exit %d, ran %q", code, c.calls())
+	}
+}
+
+func TestCopyCantStart(t *testing.T) {
+	c := newCopy(t)
+	writeFile(t, filepath.Join(c.real, "scp"), []byte("not a program\n"), permExecutable)
+	code := Copy(&c.env, "scp", []string{"a", remoteDst})
+	if code != 83 || !strings.Contains(c.err.String(), "can't run") {
+		t.Fatalf("exit %d: %s", code, c.err)
+	}
+}
+
+func TestOwnProgramOptionsOnly(t *testing.T) {
+	if ownProgram("scp", []string{"-q"}) {
+		t.Error("-q chose a program")
+	}
+	if f := copyValueFlags("rsync"); f != "" {
+		t.Errorf("rsync flags %q", f)
+	}
+}

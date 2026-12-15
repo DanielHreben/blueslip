@@ -16,7 +16,8 @@ import (
 )
 
 // sshHarness: the fake real ssh answers -G from h.dir/../gconf, -O check per
-// the file "check" (ok|hang|fail), and otherwise runs the script in "conn".
+// the file "check" (ok|break|hang|fail), and otherwise runs the script in "conn".
+// "break" and the file "breakG" make it unable to start again after that call.
 type sshHarness struct {
 	*harness
 
@@ -27,9 +28,11 @@ func newSSH(t *testing.T, mode config.Mode, conn string) *sshHarness {
 	t.Helper()
 	body := `root=$(dirname "$0")
 case " $* " in
-  *" -G "*) cat "$root/gconf"; [ -f "$root/holdG" ] && (sleep 5 &); exit 0 ;;
+  *" -G "*) cat "$root/gconf"; [ -f "$root/holdG" ] && (sleep 5 &)
+    [ -f "$root/breakG" ] && chmod -x "$0"; exit 0 ;;
   *" -O check "*) case $(cat "$root/check" 2>/dev/null) in
-    ok) exit 0;; hang) sleep 30;; *) echo "Control socket connect: Connection refused" >&2; exit 255;; esac ;;
+    ok) exit 0;; break) chmod -x "$0"; exit 0;; hang) sleep 30;;
+    *) echo "Control socket connect: Connection refused" >&2; exit 255;; esac ;;
 esac
 lc=""
 prev=""
@@ -51,7 +54,11 @@ for a in "$@"; do case "$prev:$a" in -o:LocalCommand=*) lc="${a#LocalCommand=}";
 }
 
 func (s *sshHarness) gconf(agent, controlpath string) {
-	c := "hostname github.com\nuser git\nidentityagent " + agent + "\nidentityfile " + s.pubFile +
+	s.gconfKey(agent, controlpath, s.pubFile)
+}
+
+func (s *sshHarness) gconfKey(agent, controlpath, identity string) {
+	c := "hostname github.com\nuser git\nidentityagent " + agent + "\nidentityfile " + identity +
 		"\ncontrolmaster auto\ncontrolpath " + controlpath + "\n"
 	writeFile(s.t, filepath.Join(s.root, "gconf"), []byte(c), permFile)
 }
@@ -285,6 +292,7 @@ func TestScanArgsOptionsAfterHost(t *testing.T) {
 		{[]string{hostName, "ls", "-V"}, hostName, false},             // the remote command's -V
 		{[]string{"-p", "22", hostName, "--", "-V"}, hostName, false}, // after --: the command
 		{[]string{"-o", "SendEnv=GIT_PROTOCOL", ghTarget, "git-upload-pack 'x.git'"}, ghTarget, false},
+		{[]string{"--", hostName}, hostName, false},
 	}
 	for _, c := range cases {
 		dest, special := scanArgs(c.args)
@@ -296,14 +304,7 @@ func TestScanArgsOptionsAfterHost(t *testing.T) {
 
 func TestSSHBypassSkipsEverything(t *testing.T) {
 	s := newSSH(t, config.Enforce, "exit 0")
-	get := s.env.Getenv
-	s.env.Getenv = func(k string) string {
-		if k == "BLUESLIP_BYPASS" {
-			return "1"
-		}
-		return get(k)
-	}
-	s.env.Proc = fakeProc{anc: []procinfo.Proc{{PID: 3, Name: "zsh"}, {PID: 2, Name: "Terminal"}}, tty: true}
+	ownerTerminal(s.harness)
 	if code := SSH(&s.env, []string{ghTarget}); code != 0 {
 		t.Fatalf("exit %d: %s", code, s.err)
 	}
@@ -436,5 +437,88 @@ func TestSSHReusedMasterFailureIsNotRetried(t *testing.T) {
 	}
 	if runs != 1 {
 		t.Errorf("ran %d times: %q", runs, s.calls())
+	}
+}
+
+func TestExpandHome(t *testing.T) {
+	home := fakeHome(t)
+	if got := expandHome("~/x"); got != filepath.Join(home, "x") {
+		t.Errorf("expanded %q", got)
+	}
+	if got := expandHome("/abs/~/x"); got != "/abs/~/x" {
+		t.Errorf("absolute %q", got)
+	}
+}
+
+func TestSSHResolveSkipsBareLines(t *testing.T) {
+	s := newSSH(t, config.LogOnly, "exit 0")
+	gconf := filepath.Join(s.root, "gconf")
+	writeFile(t, gconf, append([]byte("bare\n"), readFile(t, gconf)...), permFile)
+	SSH(&s.env, []string{ghTarget})
+	if e := s.entries(t); len(e) != 1 || e[0].Target != "github.com" {
+		t.Fatalf("entries %+v", e)
+	}
+}
+
+func TestSSHAgentFromEnvironment(t *testing.T) {
+	s := newSSH(t, config.Enforce, "exit 0")
+	s.gconf("SSH_AUTH_SOCK", "/no/such/control")
+	if code := SSH(&s.env, []string{ghTarget}); code != 80 || s.lastOutcome(t) != outNoReason {
+		t.Fatalf("exit %d outcome %s", code, s.lastOutcome(t))
+	}
+}
+
+func TestSSHPrivateIdentityFile(t *testing.T) {
+	s := newSSH(t, config.LogOnly, "exit 0")
+	s.gconfKey(s.sock, "none", strings.TrimSuffix(s.pubFile, ".pub"))
+	SSH(&s.env, []string{ghTarget})
+	if e := s.entries(t); len(e) != 1 || e[0].Key != keyName || e[0].Fingerprint == "" {
+		t.Fatalf("entries %+v", e)
+	}
+}
+
+func TestSSHSetupFaults(t *testing.T) {
+	s := newSSH(t, config.Enforce, "exit 0")
+	setVar(&s.env, depthVar, "1")
+	if code := SSH(&s.env, []string{ghTarget}); code != 83 || s.wasCalled() {
+		t.Errorf("nested: exit %d called %v", code, s.wasCalled())
+	}
+	s = newSSH(t, config.Enforce, "exit 0")
+	s.env.Cfg.RealSSH = "/no/such/ssh"
+	if code := SSH(&s.env, []string{ghTarget}); code != 83 || s.wasCalled() {
+		t.Errorf("no real ssh: exit %d called %v", code, s.wasCalled())
+	}
+}
+
+func TestSSHCantStart(t *testing.T) {
+	s := newSSH(t, config.LogOnly, "exit 0")
+	writeFile(t, filepath.Join(s.root, "breakG"), nil, permFile)
+	if code := SSH(&s.env, []string{ghTarget}); code != 83 || !strings.Contains(s.err.String(), "can't run") {
+		t.Fatalf("exit %d: %s", code, s.err)
+	}
+}
+
+func TestSSHReusedCantStart(t *testing.T) {
+	s := newSSH(t, config.Enforce, "exit 0")
+	s.gconf(s.sock, socketAt(t))
+	s.check("break")
+	if code := SSH(&s.env, []string{ghTarget}); code != 83 || !strings.Contains(s.err.String(), "can't run") {
+		t.Fatalf("exit %d: %s", code, s.err)
+	}
+}
+
+func TestMark(t *testing.T) {
+	paths := config.Paths{Marks: t.TempDir()}
+	for _, id := range []string{"", "a/b", ".."} {
+		if Mark(&paths, id) == nil {
+			t.Errorf("id %q taken", id)
+		}
+	}
+	if err := Mark(&paths, "abc"); err != nil || !fileExists(filepath.Join(paths.Marks, "abc")) {
+		t.Fatalf("mark: %v", err)
+	}
+	paths.Marks = filepath.Join(paths.Marks, "missing")
+	if Mark(&paths, "abc") == nil {
+		t.Error("no error without the marks folder")
 	}
 }

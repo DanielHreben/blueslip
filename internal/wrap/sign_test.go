@@ -66,7 +66,7 @@ func TestSignEnforceNoReason(t *testing.T) {
 	if code != 80 || h.wasCalled() || h.lastOutcome(t) != outNoReason {
 		t.Fatalf("exit %d called %v outcome %s", code, h.wasCalled(), h.lastOutcome(t))
 	}
-	if !strings.Contains(h.err.String(), "not a fault") || !strings.Contains(h.err.String(), "work-key") {
+	if !strings.Contains(h.err.String(), "not a fault") || !strings.Contains(h.err.String(), keyName) {
 		t.Errorf("stderr %q", h.err)
 	}
 	if len(h.notes.posts) != 0 {
@@ -96,7 +96,7 @@ func TestSignWithReasonApproved(t *testing.T) {
 
 func checkApprovedEntry(t *testing.T, h *harness, e *store.Entry) {
 	t.Helper()
-	if e.Reason != "push the spec" || e.Key != "work-key" || e.App != claudeName {
+	if e.Reason != "push the spec" || e.Key != keyName || e.App != claudeName {
 		t.Errorf("entry %+v", e)
 	}
 	if e.Op != "sign" || e.Folder != h.dir || e.Mode != "enforce" {
@@ -248,14 +248,7 @@ func TestSignFaultsJoinedLikeSSH(t *testing.T) {
 
 func TestSignBypassSkipsEverything(t *testing.T) {
 	h := newHarness(t, config.Enforce, "exit 0")
-	h.env.Proc = fakeProc{anc: []procinfo.Proc{{PID: 3, Name: "git"}, {PID: 2, Name: "Terminal"}}, tty: true}
-	get := h.env.Getenv
-	h.env.Getenv = func(k string) string {
-		if k == "BLUESLIP_BYPASS" {
-			return "1"
-		}
-		return get(k)
-	}
+	ownerTerminal(h)
 	h.env.CfgErr = errors.New("broken config")
 	if code := Sign(&h.env, signArgs(h, h.pubFile)); code != 0 || h.lastOutcome(t) != "bypassed" {
 		t.Fatalf("exit %d outcome %s: %s", code, h.lastOutcome(t), h.err)
@@ -281,7 +274,7 @@ func TestSignUsesPubBesidePath(t *testing.T) {
 	h.reason(t)
 	priv := strings.TrimSuffix(h.pubFile, ".pub")
 	Sign(&h.env, signArgs(h, priv))
-	if e := h.entries(t); len(e) != 1 || e[0].Key != "work-key" || e[0].Fingerprint == "" {
+	if e := h.entries(t); len(e) != 1 || e[0].Key != keyName || e[0].Fingerprint == "" {
 		t.Fatalf("entries %+v", e)
 	}
 }
@@ -332,5 +325,46 @@ func TestSignNoticeShowsGitCommand(t *testing.T) {
 	if len(posts) != 1 || !strings.Contains(posts[0], "git commit -m retune limits") ||
 		!strings.Contains(posts[0], "commit signature") {
 		t.Fatalf("notice %v", posts)
+	}
+}
+
+func TestSignWithoutYPassesThrough(t *testing.T) {
+	h := newHarness(t, config.Enforce, "exit 0")
+	if code := Sign(&h.env, []string{"-l", "-f", h.pubFile}); code != 0 || !h.wasCalled() || len(h.entries(t)) != 0 {
+		t.Fatalf("exit %d called %v", code, h.wasCalled())
+	}
+}
+
+func TestSignCommandWithoutGit(t *testing.T) {
+	h := newHarness(t, config.LogOnly, "exit 0")
+	h.env.Proc = fakeProc{anc: []procinfo.Proc{{PID: 9, Name: claudeName}}}
+	Sign(&h.env, signArgs(h, h.pubFile))
+	if e := h.entries(t); len(e) != 1 || !strings.HasPrefix(e[0].Command, "ssh-keygen -Y sign") {
+		t.Fatalf("entries %+v", e)
+	}
+}
+
+func TestSignPassThroughCantStart(t *testing.T) {
+	h := newHarness(t, config.Enforce, "exit 0")
+	notAProgram(h)
+	if code := Sign(&h.env, []string{"-Y", "verify"}); code != 83 || !strings.Contains(h.err.String(), "setup problem") {
+		t.Fatalf("exit %d: %s", code, h.err)
+	}
+}
+
+func TestSignBypassNeedsOwnerTerminal(t *testing.T) {
+	h := newHarness(t, config.Enforce, "exit 0")
+	setVar(&h.env, bypassVar, "1")
+	if code := Sign(&h.env, signArgs(h, h.pubFile)); code != 80 || h.lastOutcome(t) != outNoReason {
+		t.Fatalf("exit %d outcome %s", code, h.lastOutcome(t))
+	}
+}
+
+func TestSignBypassCantStart(t *testing.T) {
+	h := newHarness(t, config.Enforce, "exit 0")
+	ownerTerminal(h)
+	notAProgram(h)
+	if code := Sign(&h.env, signArgs(h, h.pubFile)); code != 83 || len(h.entries(t)) != 0 {
+		t.Fatalf("exit %d: %s", code, h.err)
 	}
 }

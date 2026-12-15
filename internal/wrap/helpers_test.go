@@ -16,6 +16,7 @@ const (
 	remoteDst      = "b:c"
 	ghTarget       = "git@github.com"
 	sockVar        = "SSH_AUTH_SOCK"
+	keyName        = "work-key"
 	outNotGated    = "not-gated"
 	outNoReason    = "no-reason"
 	outApproved    = "approved"

@@ -61,7 +61,7 @@ func NewEnv(version string) Env {
 		Cfg: cfg, Paths: paths, Proc: procinfo.New(),
 		Now: time.Now, Stderr: os.Stderr, Getenv: os.Getenv, Version: version, PPID: os.Getppid(),
 	}
-	errs = append(errs, e.locate()...)
+	errs = append(errs, e.locate(os.Executable, os.Getwd)...)
 	st, storeErr := store.Open(store.Default, store.Options{Reasons: paths.Reasons, Log: paths.Log})
 	keep(storeErr)
 	if storeErr == nil {
@@ -73,11 +73,8 @@ func NewEnv(version string) Env {
 	backends, backendErr := openBackends(cfg.KeyAgents)
 	keep(backendErr)
 	e.Backends = backends
-	n, notifyErr := notify.Open(cfg.Notifier, e.notifyOptions())
+	n, notifyErr := openNotifier(cfg.Notifier, e.notifyOptions())
 	keep(notifyErr)
-	if notifyErr != nil {
-		n = notify.None{}
-	}
 	e.Notifier = n
 	e.CfgErr = errors.Join(errs...)
 	return e
@@ -98,16 +95,26 @@ func (e *Env) notifyOptions() notify.Options {
 	return notify.Options{Home: home, Self: e.Self, Blueslip: blueslip, Version: e.Version}
 }
 
+// openNotifier opens the named notifier, or none when it can't.
+func openNotifier(name string, o notify.Options) (notify.Notifier, error) {
+	n, err := notify.Open(name, o)
+	if err != nil {
+		return notify.None{}, err //nolint:wrapcheck // the error already names the notifier, and it joins CfgErr as it is
+	}
+	return n, nil
+}
+
 func sameFile(a, b string) bool {
 	fa, err1 := os.Stat(a) //nolint:gosec // G703: only compares two of the owner's own paths
 	fb, err2 := os.Stat(b)
 	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
 }
 
-// locate fills in this binary's path and the working folder, returning what went wrong.
-func (e *Env) locate() []error {
+// locate fills in this binary's path (from executable) and the working folder
+// (from getwd), returning what went wrong.
+func (e *Env) locate(executable, getwd func() (string, error)) []error {
 	var errs []error
-	if self, err := os.Executable(); err == nil {
+	if self, err := executable(); err == nil {
 		if resolved, evalErr := filepath.EvalSymlinks(self); evalErr == nil {
 			self = resolved // LocalCommand must call "blueslip", not the ssh link
 		}
@@ -116,7 +123,7 @@ func (e *Env) locate() []error {
 	} else {
 		errs = append(errs, err)
 	}
-	if wd, err := os.Getwd(); err == nil {
+	if wd, err := getwd(); err == nil {
 		e.Wd = wd
 	} else {
 		errs = append(errs, err)
