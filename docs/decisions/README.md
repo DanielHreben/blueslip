@@ -73,3 +73,4 @@ How hard it is to undo, and what would break.
 | [0036](0036-uninstall.md) | uninstall undoes what install did, and runs only from the owner's own terminal | Accepted, not yet implemented |
 | [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted, not yet implemented |
 | [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |
+| [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
