@@ -76,3 +76,4 @@ How hard it is to undo, and what would break.
 | [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
 | [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted, not yet implemented |
 | [0041](0041-name.md) | The tool is called Blue Slip, and its vocabulary follows the name | Accepted |
+| [0042](0042-homebrew-tap.md) | Blue Slip is also offered through a Homebrew tap, with links that survive upgrades | Accepted, not yet implemented |
