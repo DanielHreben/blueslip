@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -253,5 +254,77 @@ func TestDoctorGitNeedsTheRightLinks(t *testing.T) {
 		if code := Doctor(&w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL git") {
 			t.Errorf("%s → %s: exit %d:\n%s", key, link, code, out.String())
 		}
+	}
+}
+
+func TestHomeOfFallsBackToTheProcess(t *testing.T) {
+	te := newEnv(t)
+	dir := realTempDir(t)
+	t.Setenv("HOME", dir)
+	if got := homeOf(&te.env); got != dir {
+		t.Errorf("got %q", got)
+	}
+	t.Setenv("HOME", "")
+	if got := homeOf(&te.env); got != "" {
+		t.Errorf("without HOME: got %q", got)
+	}
+}
+
+func TestRealOnConfigured(t *testing.T) {
+	w := newSetup(t)
+	realSSH := filepath.Join(w.realDir, "ssh")
+	for _, c := range []struct{ configured, want, wantErr string }{
+		{realSSH, realSSH, ""},
+		{filepath.Join(w.realDir, "missing"), "", "no such file"},
+		{w.self, "", "is blueslip itself"},
+	} {
+		got, err := realOn(&w.env, c.configured, "ssh")
+		wrongErr := c.wantErr == "" && err != nil || c.wantErr != "" && !strings.Contains(fmt.Sprint(err), c.wantErr)
+		if got != c.want || wrongErr {
+			t.Errorf("%s: got %q, %v", c.configured, got, err)
+		}
+	}
+}
+
+func TestFirstErr(t *testing.T) {
+	if err := firstErr(nil, nil); err != nil {
+		t.Errorf("got %v", err)
+	}
+	if err := firstErr(nil, errBroken); !errors.Is(err, errBroken) {
+		t.Errorf("got %v", err)
+	}
+}
+
+// withJumpHost gives the fake HOME an ssh config, and the fake real ssh a
+// `-G` that shows a ProxyJump for the host jumpy only.
+func (w *setupWorld) withJumpHost(t *testing.T) {
+	t.Helper()
+	config := "Host jumpy plain *.wild !neg\n  ProxyJump bastion\nHost\n"
+	if err := os.WriteFile(filepath.Join(w.home, ".ssh", "config"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustWriteExecutable(t, filepath.Join(w.realDir, "ssh"), `#!/bin/sh
+if [ "$2" = jumpy ]; then printf 'host jumpy\nproxyjump bastion\n'; else printf 'host %s\nproxyjump none\n' "$2"; fi
+`)
+}
+
+func TestDoctorWarnsAboutJumpHosts(t *testing.T) {
+	w := newSetup(t)
+	w.install(t, "", flagYes)
+	w.withJumpHost(t)
+	var out bytes.Buffer
+	if code := Doctor(&w.env, &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	if !strings.Contains(out.String(), "warn jump hosts     ProxyJump on jumpy →") {
+		t.Errorf("no warning:\n%s", out.String())
+	}
+}
+
+func TestJumpHostsNeedARealSSH(t *testing.T) {
+	w := newSetup(t)
+	w.withJumpHost(t)
+	if got := jumpHosts(&w.env, ""); got != nil {
+		t.Errorf("got %q", got)
 	}
 }

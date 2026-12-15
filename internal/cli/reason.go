@@ -89,11 +89,11 @@ func usage(env *wrap.Env) int {
 	return exitUsage
 }
 
+// newID is a random hex id. rand.Read never returns an error: since Go 1.24 it
+// crashes the program instead, so there's nothing to check.
 func newID() string {
 	b := make([]byte, idBytes)
-	if _, err := rand.Read(b); err != nil {
-		return hex.EncodeToString(b) // rand.Read doesn't fail on supported platforms
-	}
+	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
 

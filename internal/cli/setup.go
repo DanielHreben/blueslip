@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -271,19 +270,13 @@ func firstErr(errs ...error) error {
 // sshConfigHosts lists the concrete Host names in ~/.ssh/config (no wildcards or negations).
 func sshConfigHosts(env *wrap.Env) []string {
 	path := filepath.Join(homeOf(env), ".ssh", "config")
-	f, err := os.Open(path) //nolint:gosec // G304: reads the owner's own ssh config, which is the point
+	b, err := os.ReadFile(path) //nolint:gosec // G304: reads the owner's own ssh config, which is the point
 	if err != nil {
 		return nil
 	}
-	defer func() {
-		if err := f.Close(); err != nil {
-			return // read-only: a failed close loses nothing
-		}
-	}()
 	var hosts []string
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		fields := strings.Fields(sc.Text())
+	for line := range strings.Lines(string(b)) {
+		fields := strings.Fields(line)
 		if len(fields) > 1 && strings.EqualFold(fields[0], "host") {
 			for _, h := range fields[1:] {
 				if !strings.ContainsAny(h, "*?!") {

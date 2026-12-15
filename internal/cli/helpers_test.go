@@ -63,6 +63,9 @@ const (
 	keyName       = "work-key"
 	appClaude     = "claude"
 	reasonDeploy  = "deploy"
+	flagTTL       = "--ttl"
+	verbDoctor    = "doctor"
+	verbMark      = "mark"
 	pushSpec      = "push the spec"
 	verbLodge     = "lodge"
 )
@@ -150,4 +153,43 @@ func gitOutput(t *testing.T, env []string, args ...string) string {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+// errBroken is what the failing fakes return.
+var errBroken = errors.New("broken")
+
+// failWriter fails every write, like a reader that went away.
+type failWriter struct{}
+
+func (failWriter) Write([]byte) (int, error) { return 0, errBroken }
+
+// failStore can't save a slip or read the log.
+type failStore struct{ store.Store }
+
+func (failStore) PutReason(store.Reason) error             { return errBroken }
+func (failStore) Entries(time.Time) ([]store.Entry, error) { return nil, errBroken }
+
+// slips is how many slips the store holds: one file each.
+func (te *testEnv) slips(t *testing.T) int {
+	t.Helper()
+	files, err := os.ReadDir(te.env.Paths.Reasons)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(files)
+}
+
+// lockDir makes dir read-only for the rest of the test, so nothing can be made or removed in it.
+func lockDir(t *testing.T, dir string) {
+	t.Helper()
+	//nolint:gosec // G302: a folder the test owns, made read-only on purpose
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		//nolint:gosec // G302: gives the folder back its usual mode so the temp dir can be cleaned up
+		if err := os.Chmod(dir, 0o755); err != nil {
+			t.Error(err)
+		}
+	})
 }

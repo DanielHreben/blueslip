@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DanielHreben/blueslip/internal/appbundle"
 	"github.com/DanielHreben/blueslip/internal/procinfo"
 	"github.com/DanielHreben/blueslip/internal/setup"
 )
@@ -263,5 +264,146 @@ func TestUninstallRefusesAgentsAndNo(t *testing.T) {
 	}
 	if _, err := os.Lstat(w.link(linkSSH)); err != nil {
 		t.Error("changed after a no")
+	}
+}
+
+// withLockedGitConfig points GIT_CONFIG_GLOBAL into a read-only folder: git reads it but can't change it.
+func (w *setupWorld) withLockedGitConfig(t *testing.T, body string) {
+	t.Helper()
+	dir := filepath.Join(w.home, "gitdir")
+	mustMkdirAll(t, dir, 0o755)
+	path := filepath.Join(dir, "config")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockDir(t, dir)
+	getenv := w.env.Getenv
+	w.env.Getenv = func(k string) string {
+		if k == "GIT_CONFIG_GLOBAL" {
+			return path
+		}
+		return getenv(k)
+	}
+}
+
+func TestInstallStopsWhenAStepFails(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		breakIt func(t *testing.T, w *setupWorld)
+		want    string
+	}{
+		{"old link stuck", func(t *testing.T, w *setupWorld) {
+			t.Helper()
+			mustMkdirAll(t, filepath.Dir(w.link(linkSSH)), 0o755)
+			if err := os.Symlink(filepath.Join(w.home, "old", "blueslip"), w.link(linkSSH)); err != nil {
+				t.Fatal(err)
+			}
+			lockDir(t, filepath.Dir(w.link(linkSSH)))
+		}, "can't replace"},
+		{"no bin folder", func(t *testing.T, w *setupWorld) {
+			t.Helper()
+			if err := os.WriteFile(filepath.Join(w.home, ".local"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "mkdir"},
+		{"bin folder read-only", func(t *testing.T, w *setupWorld) {
+			t.Helper()
+			mustMkdirAll(t, filepath.Dir(w.link(linkSSH)), 0o755)
+			lockDir(t, filepath.Dir(w.link(linkSSH)))
+		}, "can't link"},
+		{"git config read-only", func(t *testing.T, w *setupWorld) {
+			t.Helper()
+			w.withLockedGitConfig(t, "")
+		}, "git config " + keySignProgram},
+	} {
+		w := newSetup(t)
+		c.breakIt(t, w)
+		if out := w.install(t, "", flagYes); !strings.Contains(out, c.want) || strings.Contains(out, "ok   config") {
+			t.Errorf("%s: no %q, or went on to doctor:\n%s", c.name, c.want, out)
+		}
+	}
+}
+
+// withBadRecord makes the install record a folder with something in it: it can't be read, replaced or removed.
+func (w *setupWorld) withBadRecord(t *testing.T) {
+	t.Helper()
+	mustMkdirAll(t, filepath.Join(w.env.Paths.Install, "in-the-way"), 0o755)
+}
+
+func TestInstallAndUninstallWarnAboutABadRecord(t *testing.T) {
+	w := newSetup(t)
+	w.withBadRecord(t)
+	out := w.install(t, "", flagYes)
+	for _, want := range []string{"warning: can't read", "warning: can't write"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("install: no %q:\n%s", want, out)
+		}
+	}
+	w.env.Proc = ownerProc{}
+	var uout bytes.Buffer
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &uout); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, uout.String())
+	}
+	for _, want := range []string{"warning: can't read", "(undoing only what clearly belongs", "warning: remove"} {
+		if !strings.Contains(uout.String(), want) {
+			t.Errorf("uninstall: no %q:\n%s", want, uout.String())
+		}
+	}
+}
+
+// errProc can't list a process's ancestors.
+type errProc struct{ proc }
+
+func (errProc) Ancestors(int) ([]procinfo.Proc, error) { return nil, errBroken }
+
+func TestUninstallRefusesWhenItCantTellWhoAsks(t *testing.T) {
+	w := newSetup(t)
+	w.env.Proc = errProc{}
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{}); code != exitFailed {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestUninstallStopsWhenAStepFails(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		breakIt func(t *testing.T, w *setupWorld)
+		want    string
+	}{
+		{"link", func(t *testing.T, w *setupWorld) {
+			t.Helper()
+			lockDir(t, filepath.Dir(w.link(linkSSH)))
+		}, "can't remove"},
+		{"git", func(t *testing.T, w *setupWorld) {
+			t.Helper()
+			w.withLockedGitConfig(t, "[gpg \"ssh\"]\n\tprogram = "+w.link(linkSign)+"\n")
+		}, "git config [--unset " + keySignProgram + "]"},
+	} {
+		w := newSetup(t)
+		w.install(t, "", flagYes)
+		c.breakIt(t, w)
+		w.env.Proc = ownerProc{}
+		var out bytes.Buffer
+		if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != exitFailed ||
+			!strings.Contains(out.String(), c.want) {
+			t.Errorf("%s: exit %d, no %q:\n%s", c.name, code, c.want, out.String())
+		}
+	}
+}
+
+func TestUninstallReportsAHookItCantRead(t *testing.T) {
+	w := newSetup(t).withClaude(t, "{ not json")
+	w.install(t, "", flagYes)
+	notifier := filepath.Join(filepath.Dir(w.self), appbundle.Executable)
+	mustWriteExecutable(t, notifier, "#!/bin/sh\n")
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	for _, want := range []string{claudeCodeArg + "'s hook:", "rm " + w.self + " " + notifier} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q:\n%s", want, out.String())
+		}
 	}
 }

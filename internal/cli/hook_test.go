@@ -120,3 +120,59 @@ func TestHookCdTildeExpands(t *testing.T) {
 		t.Fatal("no reason for ~")
 	}
 }
+
+func TestHookNamesTheAgents(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{nil, "name the agent: " + claudeCodeArg},
+		{[]string{"nope"}, `no integration "nope"; there's ` + claudeCodeArg},
+	} {
+		te := newEnv(t)
+		if code := Hook(&te.env, c.args, strings.NewReader("")); code != 0 || !strings.Contains(te.err.String(), c.want) {
+			t.Errorf("%q: exit %d: %q", c.args, code, te.err)
+		}
+	}
+}
+
+func TestHookWithoutCwdUsesTheWorkingFolder(t *testing.T) {
+	te := newEnv(t)
+	Hook(&te.env, []string{claudeCodeArg}, strings.NewReader(hookInput(t, "Bash", "git push", "d", "")))
+	if r := te.match(t, te.repo, "", ""); r == nil || r.Text != "d" {
+		t.Fatalf("got %+v", r)
+	}
+}
+
+func TestHookLodgesOncePerFolder(t *testing.T) {
+	for _, c := range []struct{ name, command string }{
+		{"same folder", "cd . && git push"},
+		{"back", "cd - && git push"},
+		{"empty quotes", `cd "" && git push`},
+	} {
+		te := newEnv(t)
+		Hook(&te.env, []string{claudeCodeArg}, strings.NewReader(hookInput(t, "Bash", c.command, "d", te.repo)))
+		if n := te.slips(t); n != 1 {
+			t.Errorf("%s: %d slips", c.name, n)
+		}
+	}
+}
+
+func TestHookCdTildeWithoutHome(t *testing.T) {
+	te := newEnv(t)
+	t.Setenv("HOME", "")
+	Hook(&te.env, []string{claudeCodeArg}, strings.NewReader(hookInput(t, "Bash", "cd ~/x && git push", "d", te.repo)))
+	if n := te.slips(t); n != 1 {
+		t.Fatalf("%d slips", n)
+	}
+}
+
+func TestHookStoreFailsQuietly(t *testing.T) {
+	te := newEnv(t)
+	te.env.Store = failStore{}
+	in := hookInput(t, "Bash", "git push", "d", te.repo)
+	if code := Hook(&te.env, []string{claudeCodeArg}, strings.NewReader(in)); code != 0 ||
+		!strings.Contains(te.err.String(), "blueslip: hook: broken") {
+		t.Fatalf("exit %d: %q", code, te.err)
+	}
+}

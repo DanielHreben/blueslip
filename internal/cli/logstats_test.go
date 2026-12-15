@@ -3,11 +3,13 @@ package cli
 import (
 	"bytes"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/DanielHreben/blueslip/internal/store"
+	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
 func seed(t *testing.T, te *testEnv) {
@@ -103,5 +105,64 @@ func TestLogShow(t *testing.T) {
 	code := Log(&te.env, []string{"--show"}, &out)
 	if code != exitFailed || !strings.Contains(errOut.String(), "no editor") {
 		t.Fatalf("exit %d: %q", code, errOut.String())
+	}
+}
+
+func TestLogAndStatsFailures(t *testing.T) {
+	for name, run := range map[string]func(*wrap.Env, []string, io.Writer) int{"log": Log, "stats": Stats} {
+		te := newEnv(t)
+		if code := run(&te.env, []string{"--bogus"}, &bytes.Buffer{}); code != exitUsage {
+			t.Errorf("%s --bogus: exit %d", name, code)
+		}
+		te.env.Store = failStore{}
+		if code := run(&te.env, nil, &bytes.Buffer{}); code != exitFailed || !strings.Contains(te.err.String(), "broken") {
+			t.Errorf("%s with a broken store: exit %d: %q", name, code, te.err)
+		}
+		te.env.Store = nil
+		if code := run(&te.env, nil, &bytes.Buffer{}); code != exitUsage {
+			t.Errorf("%s without a store: exit %d", name, code)
+		}
+	}
+}
+
+func TestLogSince(t *testing.T) {
+	te := newEnv(t)
+	seed(t, te)
+	var out bytes.Buffer
+	if code := Log(&te.env, []string{"--since", "90m"}, &out); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	if lines := strings.Split(strings.TrimSpace(out.String()), "\n"); len(lines) != 3 {
+		t.Fatalf("got %q", lines)
+	}
+}
+
+func TestLogKeepsGoingWhenNobodyReads(t *testing.T) {
+	te := newEnv(t)
+	seed(t, te)
+	if code := Log(&te.env, nil, failWriter{}); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+}
+
+func TestStatsSince(t *testing.T) {
+	te := newEnv(t)
+	seed(t, te)
+	var out bytes.Buffer
+	if code := Stats(&te.env, []string{"--since", "48h"}, &out); code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	// the waits are 100, 200, 4000, 6000, 8000 and 9000: the middle two average 5000
+	if !strings.Contains(out.String(), "prompts 6") || !strings.Contains(out.String(), "median wait 5.0 s") {
+		t.Fatalf("%s", out.String())
+	}
+}
+
+func TestStatsWithoutPrompts(t *testing.T) {
+	te := newEnv(t)
+	var out bytes.Buffer
+	Stats(&te.env, nil, &out)
+	if !strings.Contains(out.String(), "prompts 0") || !strings.Contains(out.String(), "median wait 0.0 s") {
+		t.Fatalf("%s", out.String())
 	}
 }

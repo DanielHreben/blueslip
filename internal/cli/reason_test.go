@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +26,7 @@ func TestReasonRecordsWithRepoTopLevel(t *testing.T) {
 
 func TestReasonFlags(t *testing.T) {
 	te := newEnv(t)
-	code := Reason(&te.env, []string{reasonDeploy, flagKey, keyName, "--to", "server.example.com", "--ttl", "5m"})
+	code := Reason(&te.env, []string{reasonDeploy, flagKey, keyName, "--to", "server.example.com", flagTTL, "5m"})
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, te.err)
 	}
@@ -63,11 +65,11 @@ func TestLodgeRecords(t *testing.T) {
 
 func TestLodgeReasonNamedLikeSubcommand(t *testing.T) {
 	te := newEnv(t)
-	args := []string{verbLodge, "doctor"}
+	args := []string{verbLodge, verbDoctor}
 	if code := Main(&te.env, "blueslip", args, strings.NewReader(""), &bytes.Buffer{}); code != 0 {
 		t.Fatalf("exit %d: %s", code, te.err)
 	}
-	if r := te.match(t, te.repo, "", ""); r == nil || r.Text != "doctor" {
+	if r := te.match(t, te.repo, "", ""); r == nil || r.Text != verbDoctor {
 		t.Fatalf("got %+v", r)
 	}
 }
@@ -123,7 +125,7 @@ func TestNoVerbHint(t *testing.T) {
 
 func TestReasonTTLIsCapped(t *testing.T) {
 	te := newEnv(t)
-	if code := Reason(&te.env, []string{reasonDeploy, "--ttl", "24h"}); code != 0 {
+	if code := Reason(&te.env, []string{reasonDeploy, flagTTL, "24h"}); code != 0 {
 		t.Fatalf("exit %d: %s", code, te.err)
 	}
 	r := te.match(t, te.repo, "", "")
@@ -132,5 +134,86 @@ func TestReasonTTLIsCapped(t *testing.T) {
 	}
 	if !strings.Contains(te.err.String(), "--ttl 24h0m0s is longer than reason_ttl_max; the slip lasts 10m0s") {
 		t.Errorf("stderr %q", te.err)
+	}
+}
+
+func TestMainRunsEachVerb(t *testing.T) {
+	for _, c := range []struct {
+		args       []string
+		stdin      string
+		code       int
+		wantOutput string
+	}{
+		{[]string{verbDoctor}, "", exitFailed, "FAIL PATH"},
+		{[]string{"install"}, "n\n", exitFailed, "nothing changed"},
+		{[]string{"uninstall"}, "", exitFailed, "owner's own terminal"},
+		{[]string{"hook"}, "", 0, "name the agent: " + claudeCodeArg},
+		{[]string{"log"}, "", 0, ""},
+		{[]string{"stats"}, "", 0, "prompts 0"},
+		{[]string{verbMark}, "", exitUsage, ""},
+		{[]string{verbMark, "a/b"}, "", exitFailed, `bad mark id "a/b"`},
+	} {
+		w := newSetup(t)
+		var out bytes.Buffer
+		w.env.Stderr = &out
+		if code := Main(&w.env, "blueslip", c.args, strings.NewReader(c.stdin), &out); code != c.code {
+			t.Errorf("%q: exit %d:\n%s", c.args, code, out.String())
+		}
+		if !strings.Contains(out.String(), c.wantOutput) {
+			t.Errorf("%q: no %q in:\n%s", c.args, c.wantOutput, out.String())
+		}
+	}
+}
+
+func TestMarkMakesTheFile(t *testing.T) {
+	te := newEnv(t)
+	mustMkdirAll(t, te.env.Paths.Marks, 0o700)
+	if code := Main(&te.env, "blueslip", []string{verbMark, "abc"}, strings.NewReader(""), &bytes.Buffer{}); code != 0 {
+		t.Fatalf("exit %d: %s", code, te.err)
+	}
+	if _, err := os.Stat(filepath.Join(te.env.Paths.Marks, "abc")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNoVerbHintQuotesEachArg(t *testing.T) {
+	te := newEnv(t)
+	Main(&te.env, "blueslip", []string{"deploy the site", "to prod"}, strings.NewReader(""), &bytes.Buffer{})
+	if want := `blueslip lodge "deploy the site" "to prod"`; !strings.Contains(te.err.String(), want) {
+		t.Errorf("no %q in %q", want, te.err)
+	}
+}
+
+func TestCanonOfMissingPath(t *testing.T) {
+	dir := realTempDir(t)
+	if got := canon(filepath.Join(dir, "missing", "..", "x")); got != filepath.Join(dir, "x") {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestReasonFailures(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		args    []string
+		breakIt func(te *testEnv)
+		code    int
+		want    string
+	}{
+		{"unknown flag", []string{reasonDeploy, "--bogus"}, nil, exitUsage, "flag provided but not defined"},
+		{"zero ttl", []string{reasonDeploy, flagTTL, "0s"}, nil, exitUsage, "--ttl must be positive"},
+		{"no store", []string{reasonDeploy}, func(te *testEnv) {
+			te.env.Store, te.env.CfgErr = nil, errBroken
+		}, exitSetupProblem, "setup problem: broken"},
+		{"store fails", []string{reasonDeploy}, func(te *testEnv) {
+			te.env.Store = failStore{}
+		}, exitSetupProblem, "setup problem: broken"},
+	} {
+		te := newEnv(t)
+		if c.breakIt != nil {
+			c.breakIt(te)
+		}
+		if code := Reason(&te.env, c.args); code != c.code || !strings.Contains(te.err.String(), c.want) {
+			t.Errorf("%s: exit %d: %q", c.name, code, te.err)
+		}
 	}
 }
