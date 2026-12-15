@@ -9,12 +9,16 @@ import (
 	"os/exec"
 )
 
-// openLog opens a file in TextEdit; tests replace it.
+// openCommand opens a file, named after it, in TextEdit; tests replace it.
 //
 //nolint:gochecknoglobals // a test seam: tests swap it so no editor opens
-var openLog = func(path string) error {
-	//nolint:gosec // G204: path is this store's own log file
-	out, err := exec.CommandContext(context.Background(), "open", "-a", "TextEdit", path).CombinedOutput()
+var openCommand = []string{"open", "-a", "TextEdit"}
+
+// openLog opens a file in TextEdit.
+func openLog(path string) error {
+	args := append(append([]string{}, openCommand[1:]...), path)
+	//nolint:gosec // G204: the command is fixed and path is this store's own log file
+	out, err := exec.CommandContext(context.Background(), openCommand[0], args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("open %s in TextEdit: %w: %s", path, err, out)
 	}
@@ -28,8 +32,6 @@ func (f *Files) Show() error {
 	if err != nil {
 		return fmt.Errorf("can't open %s: %w", f.log, err)
 	}
-	if err := l.Close(); err != nil {
-		return fmt.Errorf("can't open %s: %w", f.log, err)
-	}
+	_ = l.Close() //nolint:errcheck // nothing was written: a failed close loses nothing
 	return openLog(f.log)
 }

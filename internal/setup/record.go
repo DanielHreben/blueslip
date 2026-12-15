@@ -32,10 +32,7 @@ func LoadRecords(path string) ([]Record, error) {
 
 // SaveRecords writes the record of changes, replacing the old one in one step.
 func SaveRecords(path string, recs []Record) error {
-	b, err := json.MarshalIndent(recs, "", "  ")
-	if err != nil {
-		return fmt.Errorf("can't encode the record: %w", err)
-	}
+	b, _ := json.MarshalIndent(recs, "", "  ") //nolint:errcheck,errchkjson // records hold only strings: always encode
 	if err := os.MkdirAll(filepath.Dir(path), recordDirMode); err != nil {
 		return fmt.Errorf("can't create %s: %w", filepath.Dir(path), err)
 	}

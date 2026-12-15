@@ -5,6 +5,7 @@ package jsonedit
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,14 +114,14 @@ func resolve(path string) (string, error) {
 
 // read returns the file's bytes and mode; a missing file is nil and the mode for a new one.
 func read(path string) ([]byte, fs.FileMode, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // G304: the settings file being edited
+	fi, err := os.Stat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, newFileMode, nil
 	}
 	if err != nil {
 		return nil, 0, &RefusedError{Path: path, Reason: "can't read it: " + err.Error()}
 	}
-	fi, err := os.Stat(path)
+	b, err := os.ReadFile(path) //nolint:gosec // G304: the settings file being edited
 	if err != nil {
 		return nil, 0, &RefusedError{Path: path, Reason: "can't read it: " + err.Error()}
 	}
@@ -153,10 +154,11 @@ func swapIn(path string, orig []byte, mode fs.FileMode, out []byte, onlyExpected
 			_ = os.Remove(tmp.Name()) //nolint:errcheck // best-effort cleanup of our own temp file
 		}
 	}()
-	if werr := writeTemp(tmp, mode, out); werr != nil {
+	written, werr := writeTemp(tmp, mode, out)
+	if werr != nil {
 		return &RefusedError{Path: path, Reason: "can't write next to it: " + werr.Error()}
 	}
-	if cerr := check(tmp.Name(), onlyExpected); cerr != nil {
+	if cerr := check(written, onlyExpected); cerr != nil {
 		return &RefusedError{Path: path, Reason: cerr.Error()}
 	}
 	now, _, err := read(path)
@@ -173,21 +175,17 @@ func swapIn(path string, orig []byte, mode fs.FileMode, out []byte, onlyExpected
 	return nil
 }
 
-func writeTemp(f *os.File, mode fs.FileMode, out []byte) error {
+// writeTemp writes out to f, gives it mode, and reads back what landed on disk.
+func writeTemp(f *os.File, mode fs.FileMode, out []byte) ([]byte, error) {
 	_, werr := f.Write(out)
-	cerr := f.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		return err
+	if err := errors.Join(werr, f.Close(), os.Chmod(f.Name(), mode)); err != nil {
+		return nil, err
 	}
-	return os.Chmod(f.Name(), mode) //nolint:wrapcheck // as above
+	return os.ReadFile(f.Name()) //nolint:wrapcheck // the error names the temp file
 }
 
-// check reads the written file back and checks it differs only where expected.
-func check(path string, onlyExpected func(*Value) bool) error {
-	b, err := os.ReadFile(path) //nolint:gosec // G304: the temp file just written
-	if err != nil {
-		return fmt.Errorf("can't read back the new file: %w", err)
-	}
+// check checks the new file, as read back, differs only where expected.
+func check(b []byte, onlyExpected func(*Value) bool) error {
 	v, err := Parse(b)
 	if err != nil {
 		return fmt.Errorf("the new file isn't JSON: %w", err)
@@ -250,12 +248,9 @@ func parseObject(d *json.Decoder) (*Value, error) {
 	v := &Value{Kind: KindObject}
 	for d.More() {
 		tok, err := d.Token()
-		if err != nil {
-			return nil, err //nolint:wrapcheck // as in parseValue
-		}
 		key, ok := tok.(string)
-		if !ok {
-			return nil, errors.New("an object key that isn't a string") // the decoder doesn't allow one
+		if !ok { // the decoder gives a key only as a string, so this is its error
+			return nil, cmp.Or(err, errors.New("an object key that isn't a string")) //nolint:wrapcheck // as in parseValue
 		}
 		val, err := parseValue(d)
 		if err != nil {

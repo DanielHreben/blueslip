@@ -36,9 +36,6 @@ type Files struct {
 
 var _ Store = (*Files)(nil)
 
-// discard drops the error of a best-effort step (a cleanup whose failure changes nothing).
-func discard(error) {}
-
 // NewFiles creates the folders if needed and checks both can be written.
 func NewFiles(reasonsDir, logPath string) (*Files, error) {
 	f := &Files{reasons: reasonsDir, log: logPath, MaxLogBytes: defaultMaxLogBytes}
@@ -79,13 +76,9 @@ func (f *Files) PutReason(r Reason) error {
 	if err != nil {
 		return fmt.Errorf("can't write in %s: %w", f.reasons, err)
 	}
-	if _, err := tmp.Write(b); err != nil {
-		discard(tmp.Close())
-		discard(os.Remove(tmp.Name()))
-		return fmt.Errorf("can't write %s: %w", tmp.Name(), err)
-	}
-	if err := tmp.Close(); err != nil {
-		discard(os.Remove(tmp.Name()))
+	_, werr := tmp.Write(b)
+	if err := errors.Join(werr, tmp.Close()); err != nil {
+		_ = os.Remove(tmp.Name()) //nolint:errcheck // best-effort cleanup of our own temp file
 		return fmt.Errorf("can't write %s: %w", tmp.Name(), err)
 	}
 	dest := filepath.Join(f.reasons, r.ID+".json")
@@ -151,7 +144,7 @@ func (f *Files) MatchReason(folder, key, target string, now time.Time) (*Reason,
 			continue
 		}
 		if !now.Before(r.Expires) {
-			discard(os.Remove(p))
+			_ = os.Remove(p) //nolint:errcheck // best-effort: the next scan tries again
 			continue
 		}
 		if r.applies(folder, key, target) && (best == nil || r.Created.After(best.Created)) {
@@ -198,7 +191,8 @@ func (f *Files) Entries(since time.Time) ([]Entry, error) {
 func (f *Files) rotateIfLarge() {
 	fi, err := os.Stat(f.log)
 	if err == nil && f.MaxLogBytes > 0 && fi.Size() >= f.MaxLogBytes {
-		discard(os.Rename(f.log, f.log+".1")) // another writer may win the race; either way one rename happens
+		// another writer may win the race; either way one rename happens
+		_ = os.Rename(f.log, f.log+".1") //nolint:errcheck // see above
 	}
 }
 
@@ -210,7 +204,7 @@ func readEntries(path string, since time.Time) ([]Entry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("can't read %s: %w", path, err)
 	}
-	defer func() { discard(fh.Close()) }() // read-only: a failed close loses nothing
+	defer fh.Close() //nolint:errcheck // read-only: a failed close loses nothing
 	var out []Entry
 	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, scanStartBytes), scanMaxLineBytes)

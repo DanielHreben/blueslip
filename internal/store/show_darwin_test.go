@@ -3,11 +3,28 @@
 package store
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// useOpenCommand makes Show run cmd, with the log's path last, instead of opening TextEdit.
+func useOpenCommand(t *testing.T, cmd ...string) {
+	t.Helper()
+	old := openCommand
+	t.Cleanup(func() { openCommand = old })
+	openCommand = cmd
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	b, err := os.ReadFile(path) //nolint:gosec // G304: a path inside the test's own temp folder
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
 
 func TestShowOpensTheLog(t *testing.T) {
 	dir := t.TempDir()
@@ -15,19 +32,20 @@ func TestShowOpensTheLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var opened string
-	old := openLog
-	t.Cleanup(func() { openLog = old })
-	openLog = func(p string) error { opened = p; return nil }
-	if err := f.Show(); err != nil || opened != f.log {
-		t.Fatalf("opened %q, %v", opened, err)
+	opened := filepath.Join(dir, "opened")
+	useOpenCommand(t, "/bin/sh", "-c", `printf %s "$1" > "$0"`, opened) // writes the path it was given
+	if err := f.Show(); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, opened); got != f.log {
+		t.Fatalf("opened %q, want %q", got, f.log)
 	}
 	if _, err := os.Stat(f.log); err != nil {
 		t.Errorf("the empty log wasn't made: %v", err)
 	}
-	openLog = func(string) error { return errors.New("no TextEdit") }
-	if err := f.Show(); err == nil {
-		t.Fatal("open error swallowed")
+	useOpenCommand(t, "/bin/sh", "-c", "echo no TextEdit >&2; exit 1")
+	if err := f.Show(); err == nil || !strings.Contains(err.Error(), "no TextEdit") {
+		t.Fatalf("open error: %v", err)
 	}
 	f.log = filepath.Join(dir, "missing", "requests.jsonl")
 	if err := f.Show(); err == nil {

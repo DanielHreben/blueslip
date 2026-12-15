@@ -234,3 +234,20 @@ func TestApplyRefusedWritesNothing(t *testing.T) {
 		t.Error("wrote the settings")
 	}
 }
+
+func TestRemoveRefusedSaysWhatToDo(t *testing.T) {
+	c := testClaude(t, mixedSettings)
+	changes, err := c.Remove()
+	if err != nil || len(changes) != 1 {
+		t.Fatal(changes, err)
+	}
+	if err := os.WriteFile(c.settings, []byte("{ not json"), 0o600); err != nil { // broken after the plan was made
+		t.Fatal(err)
+	}
+	if _, err := changes[0].Apply(); err == nil || !strings.Contains(err.Error(), "remove the entry") {
+		t.Fatalf("got %v", err)
+	}
+	if got := read(t, c.settings); got != "{ not json" {
+		t.Errorf("settings changed: %q", got)
+	}
+}

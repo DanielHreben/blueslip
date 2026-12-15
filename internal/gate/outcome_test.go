@@ -9,6 +9,7 @@ import (
 const (
 	github  = "github.com"
 	workKey = "work-key"
+	broken  = "config broken"
 )
 
 func TestExitCodes(t *testing.T) {
@@ -27,7 +28,7 @@ func TestExitCodes(t *testing.T) {
 }
 
 func TestMessages(t *testing.T) {
-	a := MsgArgs{Key: workKey, Target: github, Fault: "config broken", Limit: 2 * time.Minute}
+	a := MsgArgs{Key: workKey, Target: github, Fault: broken, Limit: 2 * time.Minute}
 	want := map[Outcome][]string{
 		NoReason: {
 			"no slip lodged", "not a fault", workKey, github,
@@ -35,7 +36,7 @@ func TestMessages(t *testing.T) {
 		},
 		RefusedOrLocked: {"Don't retry", "stop"},
 		TimedOut:        {"Don't retry", "2m0s"},
-		SetupError:      {"config broken", "blueslip doctor"},
+		SetupError:      {broken, "blueslip doctor"},
 		Escalated:       {"Stop and ask"},
 	}
 	for o, parts := range want {
@@ -86,5 +87,25 @@ func TestNoReasonRetryLine(t *testing.T) {
 		if strings.Contains(m, "  ") {
 			t.Errorf("%+v: double space in %q", c.a, m)
 		}
+	}
+}
+
+func TestOtherOutcomes(t *testing.T) {
+	a := MsgArgs{Fault: broken}
+	if m := Message(SetupErrorAllowed, a); !strings.Contains(m, broken) || !strings.Contains(m, "log-only") {
+		t.Errorf("setup error allowed: %q", m)
+	}
+	if _, ok := ExitCode(Interrupted); ok {
+		t.Error("interrupted should use the program's exit code")
+	}
+	if m := Message(Interrupted, a); m != "" {
+		t.Errorf("interrupted: unexpected message %q", m)
+	}
+	unknown := Outcome("unknown")
+	if code, ok := ExitCode(unknown); ok || code != 0 {
+		t.Errorf("unknown outcome: %d,%v", code, ok)
+	}
+	if m := Message(unknown, a); m != "" {
+		t.Errorf("unknown outcome: unexpected message %q", m)
 	}
 }
