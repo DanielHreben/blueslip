@@ -63,9 +63,7 @@ func (s standard) list(ctx context.Context) ([]*agent.Key, error) {
 
 // closeQuietly closes a read-only connection: a failed close loses nothing.
 func closeQuietly(c net.Conn) {
-	if err := c.Close(); err != nil {
-		return
-	}
+	_ = c.Close() //nolint:errcheck // read-only: a failed close loses nothing
 }
 
 func canon(p string) string {

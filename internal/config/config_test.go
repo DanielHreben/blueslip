@@ -216,6 +216,13 @@ func TestLoadBadThresholdAndDurations(t *testing.T) {
 	}
 }
 
+func TestLoadThresholdOfOne(t *testing.T) {
+	c, err := Load(writeFile(t, "escalation_threshold = 1\n"))
+	if err != nil || c.EscalationThreshold != 1 {
+		t.Fatalf("threshold 1: %d, %v", c.EscalationThreshold, err)
+	}
+}
+
 func TestExpand(t *testing.T) {
 	home, err := os.UserHomeDir()
 	if err != nil {

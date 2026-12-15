@@ -197,7 +197,7 @@ func TestValueHelpers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if v.Get("s").String() != "hi" || v.Get("n").String() != "" || v.Get("missing") != nil ||
-		v.Get("s").Get("x") != nil || (*Value)(nil).String() != "" {
+		v.Get("s").Get("x") != nil || v.Get("missing").Get("x") != nil || (*Value)(nil).String() != "" {
 		t.Error("Get or String")
 	}
 	v.Set("n", Str("2"))

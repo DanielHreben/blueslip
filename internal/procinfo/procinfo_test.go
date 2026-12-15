@@ -2,10 +2,13 @@ package procinfo
 
 import "testing"
 
-const termApp = "Terminal"
+const (
+	termApp  = "Terminal"
+	codexApp = "codex"
+)
 
 func TestClassify(t *testing.T) {
-	agents := []string{"claude", "codex"}
+	agents := []string{"claude", codexApp}
 	terms := []string{termApp, "iTerm2"}
 	p := func(names ...string) []Proc {
 		out := make([]Proc, 0, len(names))
@@ -25,6 +28,8 @@ func TestClassify(t *testing.T) {
 		{"terminal with tty", p("git", "zsh", "login", termApp), true, termApp, true},
 		{"terminal without tty", p("git", "zsh", termApp), false, termApp, false},
 		{"nothing known", p("git", "launchd"), true, "unknown", false},
+		{"nearest agent", p("git", codexApp, "zsh", "claude"), true, codexApp, false},
+		{"nearest terminal", p("git", "iTerm2", "zsh", termApp), true, "iTerm2", true},
 		{"args basename", []Proc{{PID: 1, Name: "node", Args: []string{"/opt/bin/codex", "exec"}}}, true, "codex", false},
 	}
 	for _, c := range cases {

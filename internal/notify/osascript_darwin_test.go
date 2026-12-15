@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAppleScriptQuotes(t *testing.T) {
@@ -29,7 +30,10 @@ func TestOsascriptPostAndSetup(t *testing.T) {
 }
 
 func TestOsascriptChecks(t *testing.T) {
-	o := &Osascript{run: func(context.Context, string) error { return nil }}
+	o := &Osascript{run: func(ctx context.Context, _ string) error {
+		wantDeadline(ctx, t, 2*time.Second)
+		return nil
+	}}
 	if cs := o.Checks(); len(cs) != 1 || !cs[0].OK {
 		t.Fatalf("checks: %+v", cs)
 	}

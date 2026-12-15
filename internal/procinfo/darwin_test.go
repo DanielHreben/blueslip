@@ -56,6 +56,31 @@ func TestAncestorsStopsWhereLookupsFail(t *testing.T) {
 	}
 }
 
+func TestAncestorsStopsAtPIDZero(t *testing.T) {
+	d := darwin{kinfo: fakeKinfo(map[int]int32{50: 0, 0: 0})}
+	anc, err := d.Ancestors(50)
+	if err != nil || len(anc) != 1 || anc[0].PID != 50 {
+		t.Fatalf("got %+v, %v", anc, err)
+	}
+	if anc, err := d.Ancestors(0); err != nil || anc != nil {
+		t.Fatalf("pid 0: got %+v, %v", anc, err)
+	}
+}
+
+func TestAncestorsNames(t *testing.T) {
+	for _, name := range []string{"", "seventeen-letters"} {
+		d := darwin{kinfo: func(int) (*unix.KinfoProc, error) {
+			kp := &unix.KinfoProc{}
+			copy(kp.Proc.P_comm[:], name)
+			return kp, nil
+		}}
+		anc, err := d.Ancestors(50)
+		if err != nil || len(anc) != 1 || anc[0].Name != name {
+			t.Errorf("%q: got %+v, %v", name, anc, err)
+		}
+	}
+}
+
 func TestArgsOfMissingProcess(t *testing.T) {
 	if a := args(-5); a != nil {
 		t.Fatalf("got %q", a)
@@ -76,6 +101,10 @@ func TestParseArgs(t *testing.T) {
 		{procargs(1, "/bin/exec-path-only"), ""},
 		{procargs(2, "/bin/ssh\x00\x00\x00ssh\x00host\x00HOME=/h\x00"), "ssh|host"},
 		{procargs(3, "/bin/ssh\x00ssh\x00host"), "ssh|host"},
+		{procargs(3, "/bin/ssh\x00ssh\x00-v\x00"), "ssh|-v"},
+		{procargs(1, "/bin/ssh\x00\x00"), ""},
+		{procargs(1, "\x00ssh\x00"), "ssh"},
+		{procargs(3, "/bin/x\x00a\x00\x00b\x00"), "a||b"},
 	}
 	for _, c := range cases {
 		if got := strings.Join(parseArgs(c.raw), "|"); got != c.want {

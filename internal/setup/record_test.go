@@ -66,3 +66,35 @@ func TestRecordsErrors(t *testing.T) {
 		t.Error("renamed over a folder")
 	}
 }
+
+func TestAddKeepsOtherChanges(t *testing.T) {
+	recs := Add([]Record{{Kind: KindGit, Target: "a"}}, Record{Kind: KindGit, Target: "b"})
+	recs = Add(recs, Record{Kind: KindLink, Target: "a"})
+	if len(recs) != 3 {
+		t.Fatalf("got %+v, want three records", recs)
+	}
+}
+
+func TestAddPreviousOnReplace(t *testing.T) {
+	owner, mine, other := "owner", "mine", "other"
+	for _, c := range []struct {
+		name string
+		r    Record
+		want *string
+	}{
+		{"git, own value", Record{Kind: KindGit, Target: "t", Previous: &mine}, &owner},
+		{"git, other value", Record{Kind: KindGit, Target: "t", Previous: &other}, &other},
+		{"git, no value", Record{Kind: KindGit, Target: "t"}, nil},
+		{"link, own value", Record{Kind: KindLink, Target: "t", Previous: &mine}, &mine},
+	} {
+		old := Record{Kind: c.r.Kind, Target: "t", Value: mine, Previous: &owner}
+		recs := Add([]Record{old}, c.r)
+		if len(recs) != 1 {
+			t.Fatalf("%s: got %+v, want one record", c.name, recs)
+		}
+		got := recs[0].Previous
+		if (got == nil) != (c.want == nil) || got != nil && *got != *c.want {
+			t.Errorf("%s: previous %v, want %v", c.name, got, c.want)
+		}
+	}
+}

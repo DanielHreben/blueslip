@@ -204,11 +204,11 @@ func TestAddRefusesOddShapes(t *testing.T) {
 			t.Errorf("%s: no error", body)
 		}
 	}
-	root, err := jsonedit.Parse([]byte(`{"hooks": {"PreToolUse": [{"matcher": "x", "hooks": "odd"}]}}`))
+	root, err := jsonedit.Parse([]byte(`{"hooks": {"PreToolUse": [{"matcher": "x", "hooks": "odd"}, {"matcher": "y"}]}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if removeOurs(root) || len(root.Get("hooks").Get(preToolUse).Elems()) != 1 {
+	if removeOurs(root) || len(root.Get("hooks").Get(preToolUse).Elems()) != 2 {
 		t.Error("an odd entry was dropped")
 	}
 }

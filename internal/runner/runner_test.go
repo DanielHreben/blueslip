@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -269,7 +270,7 @@ func TestStopKillsWhatIgnoresTERM(t *testing.T) {
 	if err := p.stop(syscall.SIGTERM); err == nil {
 		t.Error("no error for a killed program")
 	}
-	if took := time.Since(start); took < killGrace {
+	if took := time.Since(start); took < 2*time.Second {
 		t.Errorf("stopped after %s, before the grace time", took)
 	}
 	if code := exitCode(p.cmd.ProcessState); code != signalExitBase+int(syscall.SIGKILL) {
@@ -292,5 +293,94 @@ func TestSignalledByOtherSignalSendsTERM(t *testing.T) {
 	code := exitCode(p.cmd.ProcessState)
 	if code != signalExitBase+int(syscall.SIGTERM) || w.res.Interrupted != (otherSignal{}) {
 		t.Fatalf("exit %d, %+v", code, w.res)
+	}
+}
+
+// groupStarted starts script in its own process group, as Run does without a terminal, and waits
+// for it to print "ready". The rest of the output of the script, and of anything it started, is
+// left in the returned reader.
+func groupStarted(t *testing.T, script string) (*process, *bufio.Reader, *os.File) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", script) //nolint:gosec // G204: a script the test chose
+	cmd.Stdout = w
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	err = cmd.Start()
+	if cerr := w.Close(); err != nil || cerr != nil {
+		t.Fatal(err, cerr)
+	}
+	pid := cmd.Process.Pid
+	t.Cleanup(func() {
+		_ = syscall.Kill(-pid, syscall.SIGKILL) //nolint:errcheck // the group is usually gone already
+		_ = r.Close()                           //nolint:errcheck // read-only pipe
+	})
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	br := bufio.NewReader(r)
+	if line, err := br.ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("got %q, %v", line, err)
+	}
+	return &process{cmd: cmd, done: done, ownGroup: true}, br, r
+}
+
+// restOf reads the rest of the output, which ends once every process holding it has gone.
+func restOf(t *testing.T, r *os.File, br *bufio.Reader) string {
+	t.Helper()
+	if err := r.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(br)
+	if err != nil {
+		t.Fatalf("output still open, so a process is left: %v", err)
+	}
+	return string(b)
+}
+
+func TestSignalReachesTheWholeGroup(t *testing.T) {
+	// the leader ignores TERM and waits for its child, which doesn't ignore it
+	p, br, r := groupStarted(t, "sleep 30 & trap '' TERM; echo ready; wait; echo after")
+	p.signal(syscall.SIGTERM)
+	if out := restOf(t, r, br); out != "after\n" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestStopKillsWhatTheGroupLeftBehind(t *testing.T) {
+	// the child ignores TERM; the leader doesn't
+	p, br, r := groupStarted(t, "trap '' TERM; sleep 30 & trap - TERM; echo ready; wait")
+	if err := p.stop(syscall.SIGTERM); err == nil {
+		t.Error("no error for a stopped program")
+	}
+	if out := restOf(t, r, br); out != "" {
+		t.Fatalf("got %q", out)
+	}
+}
+
+func TestRunOwnGroupOnlyWithLimit(t *testing.T) {
+	noTerminal(t)
+	const script = "kill -s 0 -- -$$ 2>/dev/null && echo own || echo shared"
+	for limit, want := range map[time.Duration]string{0: "shared\n", time.Minute: "own\n"} {
+		if _, out := runScript(t, script, limit, nil); out != want {
+			t.Errorf("limit %s: got %q, want %q", limit, out, want)
+		}
+	}
+}
+
+func TestCommandStreams(t *testing.T) {
+	cmd, _ := command(t.Context(), "prog", nil, nil, Stdio{})
+	if cmd.Stdin != os.Stdin || cmd.Stdout != os.Stdout {
+		t.Errorf("nil streams: %v %v", cmd.Stdin, cmd.Stdout)
+	}
+	in := strings.NewReader("")
+	var out, errb bytes.Buffer
+	cmd, tl := command(t.Context(), "prog", nil, nil, Stdio{In: in, Out: &out, Err: &errb})
+	if cmd.Stdin != in || cmd.Stdout != &out {
+		t.Errorf("given streams: %v %v", cmd.Stdin, cmd.Stdout)
+	}
+	if _, err := cmd.Stderr.Write([]byte("e")); err != nil || errb.String() != "e" || string(tl.bytes()) != "e" {
+		t.Errorf("stderr %q, tail %q, %v", errb.String(), tl.bytes(), err)
 	}
 }

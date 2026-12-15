@@ -40,6 +40,17 @@ func TestNoticeNoReasonAndLongCommand(t *testing.T) {
 	}
 }
 
+func TestNoticeCommandLimit(t *testing.T) {
+	fits := strings.Repeat("é", 120)
+	if n := Notice(&Request{Key: testKey, Command: fits, Reason: "r"}); n.Body != "r\n"+fits {
+		t.Errorf("120 runes: body %q", n.Body)
+	}
+	long := strings.Repeat("é", 121)
+	if n := Notice(&Request{Key: testKey, Command: long, Reason: "r"}); n.Body != "r\n"+long[:2*119]+"…" {
+		t.Errorf("121 runes: body %q", n.Body)
+	}
+}
+
 func TestNoticeSigning(t *testing.T) {
 	n := Notice(&Request{
 		Key: testKey, Signing: true, App: agentApp, Folder: "/Users/me/code/site",

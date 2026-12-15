@@ -20,8 +20,7 @@ const (
 	dirMode            = 0o700
 	fileMode           = 0o600
 	defaultMaxLogBytes = 10 << 20 // 10 MiB
-	scanStartBytes     = 64 * 1024
-	scanMaxLineBytes   = 4 << 20 // 4 MiB: the longest log line readEntries accepts
+	scanMaxLineBytes   = 4 << 20  // 4 MiB: the longest log line readEntries accepts
 )
 
 // FilesName is the store that keeps everything in files.
@@ -207,7 +206,7 @@ func readEntries(path string, since time.Time) ([]Entry, error) {
 	defer fh.Close() //nolint:errcheck // read-only: a failed close loses nothing
 	var out []Entry
 	sc := bufio.NewScanner(fh)
-	sc.Buffer(make([]byte, scanStartBytes), scanMaxLineBytes)
+	sc.Buffer(nil, scanMaxLineBytes)
 	for sc.Scan() {
 		var e Entry
 		if json.Unmarshal(sc.Bytes(), &e) != nil {

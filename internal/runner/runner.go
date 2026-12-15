@@ -45,9 +45,7 @@ type tail struct {
 func (t *tail) Write(p []byte) (int, error) {
 	t.mu.Lock()
 	t.buf = append(t.buf, p...)
-	if len(t.buf) > tailSize {
-		t.buf = t.buf[len(t.buf)-tailSize:]
-	}
+	t.buf = t.buf[max(0, len(t.buf)-tailSize):] // keep only the last tailSize bytes
 	t.mu.Unlock()
 	return len(p), nil
 }

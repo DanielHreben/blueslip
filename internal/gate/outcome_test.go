@@ -109,3 +109,16 @@ func TestOtherOutcomes(t *testing.T) {
 		t.Errorf("unknown outcome: unexpected message %q", m)
 	}
 }
+
+func TestQuoteArgEdges(t *testing.T) {
+	for _, s := range []string{"a", "z", "A", "Z", "0", "9", "az-AZ_09@%+=:,./"} {
+		if got := quoteArg(s); got != s {
+			t.Errorf("%q: got %q, want it plain", s, got)
+		}
+	}
+	for _, s := range []string{"`", "{", "[", "a b", "$x", "~"} {
+		if got, want := quoteArg(s), "'"+s+"'"; got != want {
+			t.Errorf("%q: got %q, want %q", s, got, want)
+		}
+	}
+}

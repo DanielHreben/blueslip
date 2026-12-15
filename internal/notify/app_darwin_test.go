@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/DanielHreben/blueslip/internal/appbundle"
 )
@@ -90,6 +91,20 @@ func TestAppSetupBuildsOnlyWhenNeeded(t *testing.T) {
 	}
 	if n := setupCount(t, a); n != 1 {
 		t.Fatalf("other binary: %d changes", n)
+	}
+}
+
+func TestAppSetupRebuildsWithoutItsBinary(t *testing.T) {
+	a := testApp(t)
+	if err := os.WriteFile(a.notifier, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mustBuild(t, a)
+	if err := os.Remove(filepath.Join(a.Path, "Contents", "MacOS", appbundle.Executable)); err != nil {
+		t.Fatal(err)
+	}
+	if n := setupCount(t, a); n != 1 {
+		t.Fatalf("app without its binary: %d changes", n)
 	}
 }
 
@@ -224,8 +239,20 @@ func TestStartDetached(t *testing.T) {
 	}
 }
 
+// wantDeadline fails unless ctx is live and ends about d from now.
+func wantDeadline(ctx context.Context, t *testing.T, d time.Duration) {
+	t.Helper()
+	end, ok := ctx.Deadline()
+	if left := time.Until(end); !ok || ctx.Err() != nil || left > d || left < d-time.Second {
+		t.Errorf("deadline in %s, want %s", left, d)
+	}
+}
+
 func TestAnswer(t *testing.T) {
-	got, err := answer(func(_ context.Context, out string) error { return os.WriteFile(out, []byte("authorized"), 0o600) })
+	got, err := answer(func(ctx context.Context, out string) error {
+		wantDeadline(ctx, t, time.Minute)
+		return os.WriteFile(out, []byte("authorized"), 0o600)
+	})
 	if err != nil || got != "authorized" {
 		t.Fatalf("answer %q, %v", got, err)
 	}

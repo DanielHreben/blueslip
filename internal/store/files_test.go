@@ -237,6 +237,53 @@ func TestAppendRotates(t *testing.T) {
 	}
 }
 
+func TestAppendRotatesAtTheLimit(t *testing.T) {
+	f := newTestFiles(t)
+	mustAppend(t, f, &Entry{ID: "0"})
+	f.MaxLogBytes = mustStat(t, f.log).Size()
+	mustAppend(t, f, &Entry{ID: "1"})
+	if old, err := readEntries(f.log+".1", time.Time{}); err != nil || len(old) != 1 || old[0].ID != "0" {
+		t.Fatalf("rotated log %+v, %v", old, err)
+	}
+}
+
+func TestAppendNoLimit(t *testing.T) {
+	f := newTestFiles(t)
+	f.MaxLogBytes = 0
+	mustAppend(t, f, &Entry{ID: "0"})
+	mustAppend(t, f, &Entry{ID: "1"})
+	if _, err := os.Stat(f.log + ".1"); !os.IsNotExist(err) {
+		t.Fatalf("rotated without a limit: %v", err)
+	}
+}
+
+func TestIsReasonFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.json", ".a.json.tmp", ".b.json", "notes.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"folder.json", "folder"} {
+		if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range entries {
+		if isReasonFile(e) {
+			got = append(got, e.Name())
+		}
+	}
+	if strings.Join(got, ",") != "a.json" {
+		t.Fatalf("got %q", got)
+	}
+}
+
 func TestNewFilesWritesNothing(t *testing.T) {
 	dir := t.TempDir()
 	reasons, logDir := filepath.Join(dir, "reasons"), filepath.Join(dir, "logs")
