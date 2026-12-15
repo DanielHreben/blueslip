@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -120,16 +121,16 @@ func TestMatchNewestWins(t *testing.T) {
 func TestConcurrentAppendAndPut(t *testing.T) {
 	f, reasons, log := newFiles(t)
 	var wg sync.WaitGroup
-	for g := 0; g < 20; g++ {
+	for g := range 20 {
 		wg.Add(1)
 		go func(g int) {
 			defer wg.Done()
-			for i := 0; i < 50; i++ {
+			for i := range 50 {
 				if err := f.Append(Entry{ID: fmt.Sprintf("%d-%d", g, i), Command: strings.Repeat("x", 300), Outcome: "approved"}); err != nil {
 					t.Error(err)
 				}
 			}
-			for i := 0; i < 5; i++ {
+			for i := range 5 {
 				if err := f.PutReason(Reason{ID: fmt.Sprintf("r%d-%d", g, i), Created: t0, Expires: t0.Add(time.Hour), Folder: "/x"}); err != nil {
 					t.Error(err)
 				}
@@ -160,8 +161,8 @@ func TestConcurrentAppendAndPut(t *testing.T) {
 
 func TestEntriesSince(t *testing.T) {
 	f, _, _ := newFiles(t)
-	for i := 0; i < 3; i++ {
-		f.Append(Entry{Time: t0.Add(time.Duration(i) * time.Hour), ID: fmt.Sprint(i)})
+	for i := range 3 {
+		f.Append(Entry{Time: t0.Add(time.Duration(i) * time.Hour), ID: strconv.Itoa(i)})
 	}
 	got, err := f.Entries(t0.Add(time.Hour))
 	if err != nil || len(got) != 2 || got[0].ID != "1" {
@@ -182,8 +183,8 @@ func TestNewFilesUnwritable(t *testing.T) {
 func TestAppendRotates(t *testing.T) {
 	f, _, log := newFiles(t)
 	f.MaxLogBytes = 2000
-	for i := 0; i < 50; i++ {
-		f.Append(Entry{ID: fmt.Sprint(i), Command: strings.Repeat("x", 100)})
+	for i := range 50 {
+		f.Append(Entry{ID: strconv.Itoa(i), Command: strings.Repeat("x", 100)})
 	}
 	fi, err := os.Stat(log)
 	if err != nil || fi.Size() > 2000+400 {

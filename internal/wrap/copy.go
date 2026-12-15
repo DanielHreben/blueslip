@@ -44,7 +44,7 @@ func ownProgram(name string, args []string) bool {
 func selfAs(env Env, name string) (string, error) {
 	self, err := os.Stat(env.Self)
 	if err != nil {
-		return "", fmt.Errorf("can't read blueslip itself: %v", err)
+		return "", fmt.Errorf("can't read blueslip itself: %w", err)
 	}
 	for _, dir := range filepath.SplitList(env.Getenv("PATH")) {
 		p := filepath.Join(dir, name)
@@ -80,7 +80,7 @@ func Copy(env Env, name string, args []string) int {
 	}
 	res, err := runner.Run(context.Background(), real, append([]string{"-S", ssh}, args...), base, env.Stdio, 0, nil)
 	if err != nil {
-		return faultExit(env, fmt.Errorf("can't run %s: %v", real, err))
+		return faultExit(env, fmt.Errorf("can't run %s: %w", real, err))
 	}
 	return res.Exit
 }

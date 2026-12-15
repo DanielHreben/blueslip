@@ -6,8 +6,10 @@ import (
 )
 
 func TestNoticeLayout(t *testing.T) {
-	n := Notice(Request{Key: "work-key", Target: "server", App: "claude", Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
-		Command: "ssh server journalctl -u backup", Reason: "Count the failed backups"})
+	n := Notice(Request{
+		Key: "work-key", Target: "server", App: "claude", Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
+		Command: "ssh server journalctl -u backup", Reason: "Count the failed backups",
+	})
 	if n.Title != "work-key → server" {
 		t.Errorf("title %q", n.Title)
 	}

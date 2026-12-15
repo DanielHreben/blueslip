@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/DanielHreben/blueslip/internal/wrap"
@@ -99,10 +100,12 @@ func Stats(env wrap.Env, args []string, out io.Writer) int {
 	for _, k := range sortedKeys(perKey) {
 		total := 0
 		line := ""
+		var lineSb102 strings.Builder
 		for _, app := range sortedKeys(perKey[k]) {
 			total += perKey[k][app]
-			line += fmt.Sprintf(" · %s %d", app, perKey[k][app])
+			lineSb102.WriteString(fmt.Sprintf(" · %s %d", app, perKey[k][app]))
 		}
+		line += lineSb102.String()
 		fmt.Fprintf(out, "  %-20s %3d  %s\n", k, total, line[3:])
 	}
 	for _, o := range sortedKeys(outcomes) {

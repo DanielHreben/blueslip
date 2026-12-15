@@ -76,7 +76,7 @@ func resolve(env Env, real string, args []string) (map[string]string, error) {
 	cmd.Stderr = &errb
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("ssh -G failed: %v %s", err, strings.TrimSpace(errb.String()))
+		return nil, fmt.Errorf("ssh -G failed: %w %s", err, strings.TrimSpace(errb.String()))
 	}
 	conf := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(out))

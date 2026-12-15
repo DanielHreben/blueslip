@@ -153,7 +153,7 @@ func TestSignNoStoreEnforce(t *testing.T) {
 func TestSignEscalates(t *testing.T) {
 	h := newHarness(t, config.Enforce, "echo 'agent refused operation' >&2; exit 255")
 	h.reason(t)
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		h.st.Append(store.Entry{Time: time.Now(), Folder: h.dir, Outcome: "refused-or-locked"})
 	}
 	if code := Sign(h.env, signArgs(h, h.pubFile)); code != 84 || h.lastOutcome(t) != "escalated" {
@@ -192,6 +192,7 @@ func TestSignInterruptedIsLogged(t *testing.T) {
 
 type countingStore struct {
 	store.Store
+
 	entriesCalls int
 }
 

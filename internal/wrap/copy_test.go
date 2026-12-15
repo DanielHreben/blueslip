@@ -14,6 +14,7 @@ import (
 // BLUESLIP_DEPTH).
 type copyHarness struct {
 	*harness
+
 	link, real string
 }
 
@@ -62,8 +63,14 @@ func TestCopyRunsRealProgramWithBlueslipSSH(t *testing.T) {
 }
 
 func TestCopyRefusesOwnProgram(t *testing.T) {
-	for _, args := range [][]string{{"-S", "/usr/bin/ssh", "a", "b:c"}, {"-rS/usr/bin/ssh", "a", "b:c"}, {"-qS", "x", "a", "b:c"},
-		{"-s", "-S", "/usr/bin/ssh", "a", "b:c"}, {"-B", "-S", "/usr/bin/ssh", "a", "b:c"}, {"-R", "-S", "/usr/bin/ssh", "a", "b:c"}} { // scp's -s, -B, -R take no value
+	for _, args := range [][]string{
+		{"-S", "/usr/bin/ssh", "a", "b:c"},
+		{"-rS/usr/bin/ssh", "a", "b:c"},
+		{"-qS", "x", "a", "b:c"},
+		{"-s", "-S", "/usr/bin/ssh", "a", "b:c"},
+		{"-B", "-S", "/usr/bin/ssh", "a", "b:c"},
+		{"-R", "-S", "/usr/bin/ssh", "a", "b:c"},
+	} { // scp's -s, -B, -R take no value
 		c := newCopy(t)
 		if code := Copy(c.env, "scp", args); code != 83 {
 			t.Errorf("%v: exit %d", args, code)

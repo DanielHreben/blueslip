@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/DanielHreben/blueslip/internal/testagent"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/DanielHreben/blueslip/internal/testagent"
 )
 
 func TestBitwardenKeyName(t *testing.T) {

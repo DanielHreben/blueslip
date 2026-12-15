@@ -49,12 +49,14 @@ func Main(env wrap.Env, argv0 string, args []string, stdin io.Reader, stdout io.
 	}
 	if strings.ContainsAny(args[0], " \t") { // looks like a reason without the verb
 		rest := ""
+		var restSb52 strings.Builder
 		for _, a := range args[1:] {
 			if strings.ContainsAny(a, " \t") {
 				a = fmt.Sprintf("%q", a)
 			}
-			rest += " " + a
+			restSb52.WriteString(" " + a)
 		}
+		rest += restSb52.String()
 		fmt.Fprintf(env.Stderr, "blueslip: did you mean: blueslip lodge %q%s\n", args[0], rest)
 	}
 	return usage(env)

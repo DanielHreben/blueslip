@@ -37,7 +37,7 @@ var newAppNotifier = func(app, log string) notify.Notifier { return notify.NewAp
 var bundleBuilder = appbundle.Builder{Run: func(name string, args ...string) error {
 	out, err := exec.Command(name, args...).CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }}

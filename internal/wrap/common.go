@@ -9,13 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/DanielHreben/blueslip/internal/config"
 	"github.com/DanielHreben/blueslip/internal/gate"
 	"github.com/DanielHreben/blueslip/internal/notify"
 	"github.com/DanielHreben/blueslip/internal/procinfo"
 	"github.com/DanielHreben/blueslip/internal/runner"
 	"github.com/DanielHreben/blueslip/internal/store"
-	"golang.org/x/crypto/ssh"
 )
 
 // realBinary returns the configured path, or the first name on PATH that
@@ -198,8 +199,10 @@ func (r *request) notice() {
 	if r.reason != nil {
 		text = r.reason.Text
 	}
-	n := notify.Notice(notify.Request{Key: r.key, Target: r.target, App: r.app, Folder: r.folder,
-		Command: r.command, Reason: text, Signing: r.op == "sign"})
+	n := notify.Notice(notify.Request{
+		Key: r.key, Target: r.target, App: r.app, Folder: r.folder,
+		Command: r.command, Reason: text, Signing: r.op == "sign",
+	})
 	if err := r.env.Notifier.Post(n); err != nil {
 		fmt.Fprintf(r.env.Stderr, "blueslip: warning: couldn't post the notice: %v\n", err)
 	}

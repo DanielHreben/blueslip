@@ -54,8 +54,8 @@ func ShortFolder(p string) string {
 		return p
 	}
 	const wt = "/.claude/worktrees/"
-	if i := strings.Index(p, wt); i >= 0 {
-		return filepath.Base(p[:i]) + "/" + strings.SplitN(p[i+len(wt):], "/", 2)[0]
+	if before, after, ok := strings.Cut(p, wt); ok {
+		return filepath.Base(before) + "/" + strings.SplitN(after, "/", 2)[0]
 	}
 	return filepath.Base(p)
 }

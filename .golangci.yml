@@ -1,0 +1,116 @@
+# Every linter and formatter is on, each at its strictest. The few turned off below say why.
+version: "2"
+
+run:
+  tests: true
+
+linters:
+  default: all
+  disable:
+    # Deprecated, and replaced by wsl_v5, which is also off (see below).
+    - wsl
+    # Requiring every struct field to be set fights Go's useful zero values: Config{} and
+    # Check{Name: ...} rely on them throughout. (exhaustruct is the deprecated name of the same linter.)
+    - exhaustruct
+    - exhaustruct_v5
+    # Deprecated, and replaced by depguard, which is on.
+    - gomodguard
+    # Blank-line placement is taste, not correctness. gofumpt already settles layout, and these rules
+    # force blank lines into short, compact functions.
+    - wsl_v5
+    - nlreturn
+    # Short names are idiomatic Go when their scope is short (r, e, p, t, ok). The other naming checks
+    # (revive, stylecheck) still apply.
+    - varnamelen
+    # Tests change HOME, PATH, the working folder and environment variables with t.Setenv and t.Chdir,
+    # which can't be used in parallel tests. tparallel, which stays on, checks the tests that are parallel.
+    - paralleltest
+    # Tests sit in the package they test so they can reach unexported seams, which is how coverage
+    # reaches 100% without exporting test hooks.
+    - testpackage
+    # `if err := f(); err != nil` is idiomatic Go and keeps err scoped to the check.
+    - noinlineerr
+    # Errors here are messages for the owner or an agent, never matched by callers, so sentinel errors
+    # would add names nobody uses. errorlint and wrapcheck, which stay on, cover wrapping.
+    - err113
+    # Back-ends, notifiers and stores are chosen at run time and returned as interfaces on purpose
+    # (decisions 0003, 0031, 0043).
+    - ireturn
+
+  settings:
+    depguard:
+      rules:
+        main:
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/DanielHreben/blueslip
+            - github.com/BurntSushi/toml
+            - golang.org/x/crypto
+            - golang.org/x/sys
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+    exhaustive:
+      default-signifies-exhaustive: false
+    gocritic:
+      enable-all: true
+    govet:
+      enable-all: true
+      disable:
+        # Reordering struct fields to save a few bytes of padding makes structs harder to read, and
+        # none of Blue Slip's structs are allocated in bulk.
+        - fieldalignment
+    lll:
+      line-length: 120
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      enable-all-rules: true
+      rules:
+        # Duplicates lll, which is on.
+        - name: line-length-limit
+          disabled: true
+        # Duplicates mnd, which is on.
+        - name: add-constant
+          disabled: true
+        # Duplicate gocognit, cyclop and funlen, which are on.
+        - name: cognitive-complexity
+          disabled: true
+        - name: cyclomatic
+          disabled: true
+        - name: function-length
+          disabled: true
+        # Printing a message to the owner or an agent can only fail when nobody is reading, and then
+        # there's nothing useful left to do. errcheck excludes these too.
+        - name: unhandled-error
+          arguments:
+            - "fmt.Fprint"
+            - "fmt.Fprintf"
+            - "fmt.Fprintln"
+    staticcheck:
+      checks: ["all"]
+    tagliatelle:
+      case:
+        rules:
+          # The log and slip files use snake_case keys (decision 0032).
+          json: snake
+          toml: snake
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    gofumpt:
+      extra:
+        group-params: true
+        clothe-returns: true
+    goimports:
+      local-prefixes:
+        - github.com/DanielHreben/blueslip
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

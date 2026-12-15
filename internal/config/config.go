@@ -121,7 +121,7 @@ func load(path string) (Config, error) {
 			return c, fmt.Errorf("config %s: mode %q is not log-only or enforce", path, *f.Mode)
 		}
 	}
-	str := func(dst *string, v *string) {
+	str := func(dst, v *string) {
 		if v != nil {
 			*dst = expand(*v)
 		}

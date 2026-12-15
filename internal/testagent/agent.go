@@ -39,6 +39,7 @@ func (a *Agent) SignRequests() int { return int(a.signs.Load()) }
 
 type gated struct {
 	agent.ExtendedAgent
+
 	a    *Agent
 	mode Mode
 	stop chan struct{}
@@ -98,22 +99,18 @@ func Start(t testing.TB, mode Mode) *Agent {
 		wg.Wait()
 		os.RemoveAll(dir)
 	})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			c, err := l.Accept()
 			if err != nil {
 				return
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				go func() { <-stop; c.Close() }()
 				agent.ServeAgent(g, c)
 				c.Close()
-			}()
+			})
 		}
-	}()
+	})
 	return a
 }

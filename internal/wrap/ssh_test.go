@@ -19,6 +19,7 @@ import (
 // the file "check" (ok|hang|fail), and otherwise runs the script in "conn".
 type sshHarness struct {
 	*harness
+
 	root string
 }
 
@@ -48,9 +49,11 @@ func (s *sshHarness) gconf(agent, controlpath string) {
 	c := "hostname github.com\nuser git\nidentityagent " + agent + "\nidentityfile " + s.pubFile + "\ncontrolmaster auto\ncontrolpath " + controlpath + "\n"
 	os.WriteFile(filepath.Join(s.root, "gconf"), []byte(c), 0o644)
 }
+
 func (s *sshHarness) conn(script string) {
 	os.WriteFile(filepath.Join(s.root, "conn"), []byte(script+"\n"), 0o644)
 }
+
 func (s *sshHarness) check(v string) { os.WriteFile(filepath.Join(s.root, "check"), []byte(v), 0o644) }
 
 func (s *sshHarness) calls() []string {

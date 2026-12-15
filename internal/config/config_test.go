@@ -121,7 +121,7 @@ func TestLoadNotifier(t *testing.T) {
 
 func TestLoadInvalidFailsClosed(t *testing.T) {
 	for name, body := range map[string]string{
-		"typo next to enforce": "mode = \"enforce\"\naproval_limit = \"30s\"\n",
+		"typo next to enforce": "mode = \"enforce\"\napproval_limits = \"30s\"\n",
 		"bad toml":             "mode = \"log-only\"\nthis is not toml\n",
 		"bad mode":             "mode = \"sometimes\"\n",
 	} {

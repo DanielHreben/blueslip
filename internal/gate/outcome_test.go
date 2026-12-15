@@ -56,8 +56,11 @@ func TestNoReasonRetryLine(t *testing.T) {
 		{MsgArgs{Key: "work-key", Target: "github.com"}, "no slip lodged for work-key → github.com.", `blueslip lodge "<why>" --key work-key --to github.com`},
 		{MsgArgs{Target: "github.com"}, "no slip lodged for github.com.", `blueslip lodge "<why>" --to github.com`},
 		{MsgArgs{Key: "work-key"}, "no slip lodged for work-key.", `blueslip lodge "<why>" --key work-key`},
-		{MsgArgs{Key: "Work key", Target: "/Users/me/Mobile Documents/repo"}, "no slip lodged for Work key → /Users/me/Mobile Documents/repo.",
-			`blueslip lodge "<why>" --key 'Work key' --to '/Users/me/Mobile Documents/repo'`},
+		{
+			MsgArgs{Key: "Work key", Target: "/Users/me/Mobile Documents/repo"},
+			"no slip lodged for Work key → /Users/me/Mobile Documents/repo.",
+			`blueslip lodge "<why>" --key 'Work key' --to '/Users/me/Mobile Documents/repo'`,
+		},
 		{MsgArgs{Key: "it's", Target: "github.com"}, "no slip lodged for it's → github.com.", `blueslip lodge "<why>" --key 'it'\''s' --to github.com`},
 	} {
 		m := Message(NoReason, c.a)
