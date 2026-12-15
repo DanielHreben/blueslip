@@ -7,11 +7,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"time"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/DanielHreben/blueslip/internal/backend"
 )
 
 // Mode says whether requests without a reason are refused.
@@ -31,12 +32,18 @@ const (
 	defaultEscalationThreshold = 3
 )
 
+// KeyAgent is a key agent to guard: its back-end and, if not the back-end's
+// default, its socket.
+type KeyAgent struct {
+	Backend string `toml:"backend"`
+	Socket  string `toml:"socket"`
+}
+
 // Config holds every setting; Defaults gives the built-in values.
 type Config struct {
 	Mode                Mode
-	Backend             string
+	KeyAgents           []KeyAgent
 	Notifier            string // "macos" or "none"
-	BitwardenSocket     string
 	RealSSH             string // empty: the first ssh on PATH that isn't blueslip
 	RealSSHKeygen       string // empty: the first ssh-keygen on PATH that isn't blueslip
 	ReasonTTL           time.Duration
@@ -59,12 +66,9 @@ func home() string {
 // Defaults returns the built-in settings.
 func Defaults() Config {
 	return Config{
-		Mode:     LogOnly,
-		Backend:  "bitwarden",
-		Notifier: "macos",
-		BitwardenSocket: filepath.Join(
-			home(), "Library", "Containers", "com.bitwarden.desktop", "Data", ".bitwarden-ssh-agent.sock",
-		),
+		Mode:                LogOnly,
+		KeyAgents:           []KeyAgent{{Backend: "bitwarden"}},
+		Notifier:            "macos",
 		ReasonTTL:           defaultReasonTTL,
 		ApprovalLimit:       defaultApprovalLimit,
 		EscalationWindow:    defaultEscalationWindow,
@@ -76,19 +80,18 @@ func Defaults() Config {
 }
 
 type fileConfig struct {
-	Mode                *string   `toml:"mode"`
-	Backend             *string   `toml:"backend"`
-	Notifier            *string   `toml:"notifier"`
-	BitwardenSocket     *string   `toml:"bitwarden_socket"`
-	RealSSH             *string   `toml:"real_ssh"`
-	RealSSHKeygen       *string   `toml:"real_ssh_keygen"`
-	ReasonTTL           *string   `toml:"reason_ttl"`
-	ApprovalLimit       *string   `toml:"approval_limit"`
-	EscalationWindow    *string   `toml:"escalation_window"`
-	EscalationThreshold *int      `toml:"escalation_threshold"`
-	AgentApps           *[]string `toml:"agent_apps"`
-	TerminalApps        *[]string `toml:"terminal_apps"`
-	HookPatterns        *[]string `toml:"hook_patterns"`
+	Mode                *string     `toml:"mode"`
+	KeyAgents           *[]KeyAgent `toml:"key_agent"`
+	Notifier            *string     `toml:"notifier"`
+	RealSSH             *string     `toml:"real_ssh"`
+	RealSSHKeygen       *string     `toml:"real_ssh_keygen"`
+	ReasonTTL           *string     `toml:"reason_ttl"`
+	ApprovalLimit       *string     `toml:"approval_limit"`
+	EscalationWindow    *string     `toml:"escalation_window"`
+	EscalationThreshold *int        `toml:"escalation_threshold"`
+	AgentApps           *[]string   `toml:"agent_apps"`
+	TerminalApps        *[]string   `toml:"terminal_apps"`
+	HookPatterns        *[]string   `toml:"hook_patterns"`
 }
 
 func expand(p string) string {
@@ -140,8 +143,6 @@ func (f *fileConfig) apply(c *Config, path string) error {
 			*dst = expand(*v)
 		}
 	}
-	str(&c.Backend, f.Backend)
-	str(&c.BitwardenSocket, f.BitwardenSocket)
 	str(&c.RealSSH, f.RealSSH)
 	str(&c.RealSSHKeygen, f.RealSSHKeygen)
 	if err := f.applyDurations(c, path); err != nil {
@@ -153,6 +154,9 @@ func (f *fileConfig) apply(c *Config, path string) error {
 		}
 		c.EscalationThreshold = *f.EscalationThreshold
 	}
+	if err := f.applyKeyAgents(c, path); err != nil {
+		return err
+	}
 	if f.AgentApps != nil {
 		c.AgentApps = *f.AgentApps
 	}
@@ -162,6 +166,29 @@ func (f *fileConfig) apply(c *Config, path string) error {
 	if f.HookPatterns != nil {
 		c.HookPatterns = *f.HookPatterns
 	}
+	return nil
+}
+
+// applyKeyAgents sets the key agents to guard. Each must name a known back-end.
+func (f *fileConfig) applyKeyAgents(c *Config, path string) error {
+	if f.KeyAgents == nil {
+		return nil
+	}
+	if len(*f.KeyAgents) == 0 {
+		return fmt.Errorf("config %s: [[key_agent]] lists no key agents", path)
+	}
+	agents := make([]KeyAgent, 0, len(*f.KeyAgents))
+	for _, a := range *f.KeyAgents {
+		if _, ok := backend.Lookup(a.Backend); !ok {
+			return fmt.Errorf("config %s: key_agent backend %q is not one of %s",
+				path, a.Backend, strings.Join(backend.Names(), ", "))
+		}
+		if a.Socket != "" {
+			a.Socket = expand(a.Socket)
+		}
+		agents = append(agents, a)
+	}
+	c.KeyAgents = agents
 	return nil
 }
 
@@ -212,29 +239,9 @@ type Paths struct {
 	Config, DataDir, Reasons, Marks, Log string
 }
 
-// DefaultPaths returns the platform's paths (macOS layout on darwin, XDG elsewhere).
+// DefaultPaths returns the platform's paths.
 func DefaultPaths() Paths {
-	h := home()
-	var p Paths
-	if runtime.GOOS == "darwin" {
-		p = Paths{
-			Config:  filepath.Join(h, ".config", "blueslip", "config.toml"),
-			DataDir: filepath.Join(h, "Library", "Application Support", "blueslip"),
-			Log:     filepath.Join(h, "Library", "Logs", "blueslip", "requests.jsonl"),
-		}
-	} else {
-		xdg := func(env, def string) string {
-			if v := os.Getenv(env); v != "" {
-				return v
-			}
-			return filepath.Join(h, def)
-		}
-		p = Paths{
-			Config:  filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "blueslip", "config.toml"),
-			DataDir: filepath.Join(xdg("XDG_DATA_HOME", ".local/share"), "blueslip"),
-			Log:     filepath.Join(xdg("XDG_STATE_HOME", ".local/state"), "blueslip", "requests.jsonl"),
-		}
-	}
+	p := platformPaths(home(), os.Getenv)
 	p.Reasons = filepath.Join(p.DataDir, "reasons")
 	p.Marks = filepath.Join(p.DataDir, "marks")
 	return p

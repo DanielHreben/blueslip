@@ -25,6 +25,7 @@ type Entry struct {
 	Key         string    `json:"key,omitempty"`
 	Fingerprint string    `json:"fingerprint,omitempty"`
 	Backend     string    `json:"backend,omitempty"`
+	Socket      string    `json:"socket,omitempty"`
 	App         string    `json:"app,omitempty"`
 	Ancestors   []string  `json:"ancestors,omitempty"`
 	Folder      string    `json:"folder,omitempty"`

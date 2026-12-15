@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/config"
 	"github.com/DanielHreben/blueslip/internal/gate"
 	"github.com/DanielHreben/blueslip/internal/notify"
@@ -167,6 +168,7 @@ type request struct {
 	facts   gate.Facts
 	reason  *store.Reason
 	start   time.Time
+	agent   backend.Backend // the guarded key agent the request would use, if any
 }
 
 // setCommand records the command the request is for (the log keeps up to 300 characters).
@@ -240,13 +242,27 @@ func (r *request) notice() {
 	if r.reason != nil {
 		text = r.reason.Text
 	}
-	n := notify.Notice(notify.Request{
+	n := notify.Notice(&notify.Request{
 		Key: r.key, Target: r.target, App: r.app, Folder: r.folder,
-		Command: r.command, Reason: text, Signing: r.op == "sign",
+		Command: r.command, Reason: text, Agent: r.agentLabel(), Signing: r.op == "sign",
 	})
 	if err := r.env.Notifier.Post(n); err != nil {
 		sayf(r.env.Stderr, "blueslip: warning: couldn't post the notice: %v\n", err)
 	}
+}
+
+// agentLabel names the key agent for the notice, only when more than one is
+// guarded: its back-end, and its socket too if another agent has the same back-end.
+func (r *request) agentLabel() string {
+	if r.agent == nil || len(r.env.Backends) < 2 {
+		return ""
+	}
+	for _, b := range r.env.Backends {
+		if b.Name() == r.agent.Name() && b.Socket() != r.agent.Socket() {
+			return r.agent.Name() + " (" + r.agent.Socket() + ")"
+		}
+	}
+	return r.agent.Name()
 }
 
 // recentRefusals counts refusals and timeouts for this folder in the window.
@@ -313,8 +329,11 @@ func (r *request) afterRun(d gate.Decision, res runner.Result, authed bool) gate
 func (r *request) finish(o gate.Outcome, res runner.Result) int {
 	e := store.Entry{
 		Time: r.start, ID: newID(), Mode: string(r.env.Cfg.Mode), Op: r.op, Target: r.target,
-		Key: r.key, Fingerprint: r.fp, Backend: r.env.Backend.Name(), App: r.app, Folder: r.folder,
+		Key: r.key, Fingerprint: r.fp, App: r.app, Folder: r.folder,
 		Command: r.command, WaitMS: res.Wait.Milliseconds(), Outcome: string(o), Exit: res.Exit, Version: r.env.Version,
+	}
+	if r.agent != nil {
+		e.Backend, e.Socket = r.agent.Name(), r.agent.Socket()
 	}
 	for _, p := range r.anc {
 		e.Ancestors = append(e.Ancestors, p.Name)

@@ -47,11 +47,10 @@ func setup(t *testing.T, mode testagent.Mode, conf string) *world {
 	mustWriteFile(t, w.msg, []byte("hello\n"))
 	cfgDir := filepath.Join(w.home, ".config", "blueslip")
 	mustMkdirAll(t, cfgDir)
-	base := fmt.Sprintf(
-		"bitwarden_socket = %q\nreal_ssh_keygen = %q\nterminal_apps = []\nagent_apps = []\nnotifier = \"none\"\n",
-		w.agent.Socket, kg,
-	)
-	mustWriteFile(t, filepath.Join(cfgDir, "config.toml"), []byte(base+conf))
+	base := fmt.Sprintf("real_ssh_keygen = %q\nterminal_apps = []\nagent_apps = []\nnotifier = \"none\"\n", kg)
+	// The key agent's table comes last: every key after a table header belongs to the table.
+	agentTable := fmt.Sprintf("[[key_agent]]\nbackend = \"bitwarden\"\nsocket = %q\n", w.agent.Socket)
+	mustWriteFile(t, filepath.Join(cfgDir, "config.toml"), []byte(base+conf+agentTable))
 	return w
 }
 

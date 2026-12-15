@@ -20,7 +20,9 @@ type Notifier interface {
 // Request describes the key request a notice is about.
 type Request struct {
 	Key, Target, App, Folder, Command, Reason string
-	Signing                                   bool
+	// Agent names the key agent when more than one is guarded (decision 0040).
+	Agent   string
+	Signing bool
 }
 
 const (
@@ -30,9 +32,7 @@ const (
 
 // Notice lays a request out: the key and where it goes, then who asks from
 // where, then why and the command.
-//
-//nolint:gocritic // hugeParam: callers pass a Request by value, and other packages use this exported signature
-func Notice(r Request) Notification {
+func Notice(r *Request) Notification {
 	target := r.Target
 	if r.Signing {
 		target = "commit signature"
@@ -49,7 +49,11 @@ func Notice(r Request) Notification {
 	if c := []rune(cmd); len(c) > maxCommand {
 		cmd = string(c[:maxCommand-1]) + "…"
 	}
-	return Notification{Title: title, Subtitle: r.App + " · " + ShortFolder(r.Folder), Body: reason + "\n" + cmd}
+	subtitle := r.App + " · " + ShortFolder(r.Folder)
+	if r.Agent != "" {
+		subtitle += " · " + r.Agent
+	}
+	return Notification{Title: title, Subtitle: subtitle, Body: reason + "\n" + cmd}
 }
 
 // ShortFolder is the folder's name, with the repo in front for a worktree

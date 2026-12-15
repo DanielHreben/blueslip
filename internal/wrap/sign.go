@@ -45,7 +45,10 @@ func (r *request) describeSigning(args []string) {
 	keyFile := argAfter(args, "-f")
 	key := signingKey(keyFile)
 	r.key, r.fp = key.name, key.fingerprint
-	r.facts.Gated = keyFile != "" && r.env.Backend.Owns(r.env.Getenv("SSH_AUTH_SOCK"))
+	if keyFile != "" {
+		r.agent = r.env.guardedAgent(r.env.Getenv("SSH_AUTH_SOCK"))
+	}
+	r.facts.Gated = r.agent != nil
 	if r.facts.Gated {
 		r.matchReason(r.target)
 	}

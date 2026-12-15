@@ -142,7 +142,9 @@ func checks(env *wrap.Env) []Check {
 		checkGit(env),
 	}
 	realBins := checkRealBinaries(env)
-	cs = append(cs, realBins.check, checkBackend(env), checkStore(env))
+	cs = append(cs, realBins.check)
+	cs = append(cs, checkBackends(env)...)
+	cs = append(cs, checkStore(env))
 	if app, ok := checkApp(env); ok {
 		cs = append(cs, app)
 	}
@@ -231,21 +233,27 @@ func checkRealBinaries(env *wrap.Env) realBinaries {
 	return realBinaries{ssh: rs, check: Check{Name: "real binaries", OK: true, Detail: rs + ", " + rk}}
 }
 
-func checkBackend(env *wrap.Env) Check {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
-	keys, err := env.Backend.Health(ctx)
-	cancel()
-	if err != nil {
-		return Check{
-			Name:   "back-end",
-			Detail: fmt.Sprintf("%s: %v", env.Backend.Name(), err),
-			Fix:    "start the key agent (unlock Bitwarden, SSH agent on) or fix bitwarden_socket",
+// checkBackends checks that each guarded key agent answers.
+func checkBackends(env *wrap.Env) []Check {
+	cs := make([]Check, 0, len(env.Backends))
+	for _, b := range env.Backends {
+		ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+		keys, err := b.Health(ctx)
+		cancel()
+		if err != nil {
+			cs = append(cs, Check{
+				Name:   "key agent",
+				Detail: fmt.Sprintf("%s: %v", b.Name(), err),
+				Fix:    "start the key agent and unlock it, or fix its socket in the config's [[key_agent]]",
+			})
+			continue
 		}
+		cs = append(cs, Check{
+			Name: "key agent", OK: true,
+			Detail: fmt.Sprintf("%s at %s answers, %d keys (%s)", b.Name(), b.Socket(), len(keys), strings.Join(keys, ", ")),
+		})
 	}
-	return Check{
-		Name: "back-end", OK: true,
-		Detail: fmt.Sprintf("%s: socket answers, %d keys (%s)", env.Backend.Name(), len(keys), strings.Join(keys, ", ")),
-	}
+	return cs
 }
 
 func checkStore(env *wrap.Env) Check {

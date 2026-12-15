@@ -37,8 +37,13 @@ blueslip doctor
 mode = "log-only"          # or "enforce"
 approval_limit = "2m"      # give up waiting for an approval after this
 reason_ttl = "2m"          # how long a lodged slip lasts
-bitwarden_socket = "~/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock"
 notifier = "macos"         # BlueSlip.app (falls back to osascript if it's missing), or "none"
+
+# The key agents to guard. Without this, Bitwarden's agent at its default socket.
+# A table comes after every top-level setting: the keys that follow it belong to it.
+[[key_agent]]
+backend = "bitwarden"
+# socket = "~/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock"
 ```
 
 **Modes.** `log-only` (the default) refuses nothing: requests without a slip are logged as `would-refuse`, and setup

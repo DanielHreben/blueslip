@@ -6,13 +6,14 @@ import (
 )
 
 const (
+	agentApp  = "claude"
 	testKey   = "work-key"
 	testTitle = testKey + " → server"
 )
 
 func TestNoticeLayout(t *testing.T) {
-	n := Notice(Request{
-		Key: testKey, Target: "server", App: "claude", Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
+	n := Notice(&Request{
+		Key: testKey, Target: "server", App: agentApp, Folder: "/Users/me/code/site/.claude/worktrees/fix-login-1a2b3c",
 		Command: "ssh server journalctl -u backup", Reason: "Count the failed backups",
 	})
 	if n.Title != testTitle {
@@ -27,7 +28,7 @@ func TestNoticeLayout(t *testing.T) {
 }
 
 func TestNoticeNoReasonAndLongCommand(t *testing.T) {
-	n := Notice(Request{
+	n := Notice(&Request{
 		Key: testKey, Target: "github.com", App: "node", Folder: "/r/webapp",
 		Command: "ssh " + strings.Repeat("x", 300),
 	})
@@ -40,8 +41,8 @@ func TestNoticeNoReasonAndLongCommand(t *testing.T) {
 }
 
 func TestNoticeSigning(t *testing.T) {
-	n := Notice(Request{
-		Key: testKey, Signing: true, App: "claude", Folder: "/Users/me/code/site",
+	n := Notice(&Request{
+		Key: testKey, Signing: true, App: agentApp, Folder: "/Users/me/code/site",
 		Command: "git commit -m x", Reason: "r",
 	})
 	if n.Title != "work-key → commit signature" {
@@ -67,5 +68,12 @@ func TestAppleScriptEscaping(t *testing.T) {
 	want := `display notification "say \\\"hi\\\"" with title "a \"t\"" subtitle "s"`
 	if got != want {
 		t.Fatalf("\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestNoticeNamesTheAgent(t *testing.T) {
+	n := Notice(&Request{Key: "work-key", Target: "server", App: agentApp, Folder: "/x/webapp", Agent: "bitwarden"})
+	if n.Subtitle != "claude · webapp · bitwarden" {
+		t.Errorf("subtitle %q", n.Subtitle)
 	}
 }

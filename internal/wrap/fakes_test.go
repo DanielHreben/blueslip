@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/config"
 	"github.com/DanielHreben/blueslip/internal/notify"
 	"github.com/DanielHreben/blueslip/internal/procinfo"
@@ -19,10 +20,10 @@ import (
 
 type fakeBackend struct{ socket string }
 
-func (fakeBackend) Name() string                                    { return "fake" }
-func (b fakeBackend) Owns(s string) bool                            { return s != "" && s == b.socket }
-func (fakeBackend) KeyName(context.Context, string) (string, error) { return "", nil }
-func (fakeBackend) Health(context.Context) ([]string, error)        { return nil, nil }
+func (fakeBackend) Name() string                             { return "fake" }
+func (b fakeBackend) Socket() string                         { return b.socket }
+func (b fakeBackend) Owns(s string) bool                     { return s != "" && s == b.socket }
+func (fakeBackend) Health(context.Context) ([]string, error) { return nil, nil }
 
 type fakeNotifier struct {
 	mu    sync.Mutex
@@ -95,7 +96,7 @@ func newHarness(t *testing.T, mode config.Mode, body string) *harness {
 	}
 	mkdirAll(t, paths.Marks, permPrivateDir)
 	h.env = Env{
-		Cfg: cfg, Paths: paths, Store: st, Backend: fakeBackend{socket: h.sock}, Notifier: h.notes,
+		Cfg: cfg, Paths: paths, Store: st, Backends: []backend.Backend{fakeBackend{socket: h.sock}}, Notifier: h.notes,
 		Proc: fakeProc{anc: []procinfo.Proc{
 			{PID: 10, Name: gitName, Args: []string{gitName, "commit", "-m", "x"}}, {PID: 9, Name: claudeName},
 		}},

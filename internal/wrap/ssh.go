@@ -196,7 +196,10 @@ func (r *request) resolveFacts(realPath string, args []string) {
 	}
 	r.target = conf["hostname"]
 	agentSock := agentSocket(&r.env, conf)
-	r.facts.Gated = agentSock != noneValue && r.env.Backend.Owns(expandHome(agentSock))
+	if agentSock != noneValue {
+		r.agent = r.env.guardedAgent(expandHome(agentSock))
+	}
+	r.facts.Gated = r.agent != nil
 	if idf := expandHome(conf["identityfile"]); idf != "" {
 		if !strings.HasSuffix(idf, ".pub") {
 			idf += ".pub"

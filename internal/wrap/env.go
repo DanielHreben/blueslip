@@ -23,7 +23,7 @@ type Env struct {
 	CfgErr   error // a setup fault found while building the Env
 	Paths    config.Paths
 	Store    store.Store
-	Backend  backend.Backend
+	Backends []backend.Backend // the guarded key agents
 	Notifier notify.Notifier
 	Proc     procinfo.Info
 	Now      func() time.Time
@@ -46,33 +46,63 @@ const marksDirPerm os.FileMode = 0o700
 // NewEnv builds the real Env. Failures become CfgErr, never a panic.
 func NewEnv(version string) Env {
 	paths := config.DefaultPaths()
-	cfg, err := config.Load(paths.Config)
 	var errs []error
-	if err != nil {
-		errs = append(errs, err)
+	keep := func(err error) {
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
+	cfg, cfgErr := config.Load(paths.Config)
+	keep(cfgErr)
 	e := Env{
 		Cfg: cfg, Paths: paths, Notifier: notifierFor(cfg.Notifier, paths.Log), Proc: procinfo.New(),
 		Now: time.Now, Stderr: os.Stderr, Getenv: os.Getenv, Version: version, PPID: os.Getppid(),
 	}
-	if st, err := store.NewFiles(paths.Reasons, paths.Log); err != nil {
-		errs = append(errs, err)
-	} else {
+	st, storeErr := store.NewFiles(paths.Reasons, paths.Log)
+	keep(storeErr)
+	if storeErr == nil {
 		e.Store = st
 	}
-	if err := os.MkdirAll(paths.Marks, marksDirPerm); err != nil {
-		errs = append(errs, fmt.Errorf("can't create %s: %w", paths.Marks, err))
+	if mkErr := os.MkdirAll(paths.Marks, marksDirPerm); mkErr != nil {
+		keep(fmt.Errorf("can't create %s: %w", paths.Marks, mkErr))
 	}
-	switch cfg.Backend {
-	case "bitwarden":
-		e.Backend = backend.NewBitwarden(cfg.BitwardenSocket)
-	default:
-		errs = append(errs, fmt.Errorf("unknown back-end %q (only bitwarden for now)", cfg.Backend))
-		e.Backend = backend.NewBitwarden(cfg.BitwardenSocket)
-	}
+	backends, backendErr := openBackends(cfg.KeyAgents)
+	keep(backendErr)
+	e.Backends = backends
 	errs = append(errs, e.locate()...)
 	e.CfgErr = errors.Join(errs...)
 	return e
+}
+
+// openBackends opens the configured key agents, returning the ones it could open.
+func openBackends(agents []config.KeyAgent) ([]backend.Backend, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, fmt.Errorf("can't find the home folder: %w", err)
+	}
+	var (
+		out  []backend.Backend
+		errs []error
+	)
+	for _, a := range agents {
+		b, err := backend.Open(a.Backend, a.Socket, home)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		out = append(out, b)
+	}
+	return out, errors.Join(errs...)
+}
+
+// guardedAgent is the guarded key agent at socket, or nil.
+func (e *Env) guardedAgent(socket string) backend.Backend {
+	for _, b := range e.Backends {
+		if b.Owns(socket) {
+			return b
+		}
+	}
+	return nil
 }
 
 // notifierFor picks the notifier the config names: the BlueSlip app's if it's

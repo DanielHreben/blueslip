@@ -9,15 +9,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/notify"
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
 type backendOK struct{ err error }
 
-func (backendOK) Name() string                                    { return "fake" }
-func (backendOK) Owns(string) bool                                { return false }
-func (backendOK) KeyName(context.Context, string) (string, error) { return "", nil }
+func (backendOK) Name() string     { return "fake" }
+func (backendOK) Socket() string   { return "/fake.sock" }
+func (backendOK) Owns(string) bool { return false }
 func (b backendOK) Health(context.Context) ([]string, error) {
 	if b.err != nil {
 		return nil, b.err
@@ -56,7 +57,7 @@ func newSetup(t *testing.T) *setupWorld {
 	}
 	w.env.Getenv = func(k string) string { return vars[k] }
 	w.env.Self = w.self
-	w.env.Backend = backendOK{}
+	w.env.Backends = []backend.Backend{backendOK{}}
 	w.env.Notifier = notifierErr{}
 	bundleBuilder.AllowTemp = true
 	bundleBuilder.Run = func(string, ...string) error { return nil }
@@ -156,8 +157,11 @@ func TestDoctorReportsEachFault(t *testing.T) {
 			return gitCommand(nil, "config", "--file", home(w, ".gitconfig"), "--unset", "core.sshCommand").Run()
 		},
 		"real binaries": func(w *setupWorld) error { return os.Remove(filepath.Join(w.realDir, "ssh-keygen")) },
-		"back-end":      func(w *setupWorld) error { w.env.Backend = backendOK{err: errors.New("no answer")}; return nil },
-		"store, log":    func(w *setupWorld) error { w.env.Store = nil; return nil },
+		"key agent": func(w *setupWorld) error {
+			w.env.Backends = []backend.Backend{backendOK{err: errors.New("no answer")}}
+			return nil
+		},
+		"store, log": func(w *setupWorld) error { w.env.Store = nil; return nil },
 		"notices": func(w *setupWorld) error {
 			w.env.Notifier = notifierErr{err: errors.New("osascript failed")}
 			return nil
