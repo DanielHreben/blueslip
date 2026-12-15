@@ -3,6 +3,7 @@
 package notify
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -193,5 +194,74 @@ func TestAppRemove(t *testing.T) {
 	}
 	if _, err := os.Stat(a.Path); !os.IsNotExist(err) {
 		t.Fatal("the app is still there")
+	}
+}
+
+func TestNewAppRunsTheRealPrograms(t *testing.T) {
+	a := NewApp(Options{Home: t.TempDir()})
+	if a.start == nil || a.check == nil || a.builder.Run == nil {
+		t.Fatal("a program is missing")
+	}
+}
+
+func TestRunTool(t *testing.T) {
+	if err := runTool("/bin/sh", "-c", "exit 0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTool("/bin/sh", "-c", "echo no such key >&2; exit 1"); err == nil ||
+		!strings.HasSuffix(err.Error(), ": no such key") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestStartDetached(t *testing.T) {
+	if err := startDetached("/bin/sh", "-c", "exit 0"); err != nil {
+		t.Fatal(err)
+	}
+	err := startDetached(filepath.Join(t.TempDir(), "missing"))
+	if err == nil || !strings.HasPrefix(err.Error(), "start ") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAnswer(t *testing.T) {
+	got, err := answer(func(_ context.Context, out string) error { return os.WriteFile(out, []byte("authorized"), 0o600) })
+	if err != nil || got != "authorized" {
+		t.Fatalf("answer %q, %v", got, err)
+	}
+	for want, open := range map[string]func(context.Context, string) error{
+		"open: ":        func(context.Context, string) error { return errors.New("no app") },
+		"read answer: ": func(context.Context, string) error { return nil },
+	} {
+		if _, err := answer(open); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	if _, err := answer(nil); err == nil || !strings.HasPrefix(err.Error(), "make temp dir: ") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestAppRemoveFails(t *testing.T) {
+	a := testApp(t)
+	mustBuild(t, a)
+	apps := filepath.Dir(a.Path)
+	//nolint:gosec // G302: read-only, so the app in it can't be removed
+	if err := os.Chmod(apps, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		//nolint:gosec // G302: the test's own folder, made writable again so it can be removed
+		if err := os.Chmod(apps, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	changes := a.Remove()
+	if len(changes) != 1 {
+		t.Fatalf("got %v", changes)
+	}
+	if _, err := changes[0].Apply(); err == nil || !strings.HasPrefix(err.Error(), "can't remove ") {
+		t.Fatalf("got %v", err)
 	}
 }

@@ -58,16 +58,16 @@ func (t *tail) bytes() []byte {
 	return append([]byte(nil), t.buf...)
 }
 
-// discard drops the error of a best-effort step (signalling a process that may already be gone).
-func discard(error) {}
-
 // hasTerminal reports whether this process has a controlling terminal.
-func hasTerminal() bool {
-	f, err := os.Open("/dev/tty")
+func hasTerminal() bool { return canOpen("/dev/tty") }
+
+// canOpen reports whether the file at path can be opened for reading.
+func canOpen(path string) bool {
+	f, err := os.Open(path) //nolint:gosec // G304: the caller names a fixed device
 	if err != nil {
 		return false
 	}
-	discard(f.Close())
+	_ = f.Close() //nolint:errcheck // read-only: the file was only opened to prove it can be
 	return true
 }
 
@@ -85,9 +85,9 @@ type process struct {
 
 func (p *process) signal(sig syscall.Signal) {
 	if p.ownGroup {
-		discard(syscall.Kill(-p.cmd.Process.Pid, sig))
+		_ = syscall.Kill(-p.cmd.Process.Pid, sig) //nolint:errcheck // the group may already be gone
 	} else {
-		discard(p.cmd.Process.Signal(sig))
+		_ = p.cmd.Process.Signal(sig) //nolint:errcheck // the program may already be gone
 	}
 }
 
@@ -97,7 +97,8 @@ func (p *process) stop(first syscall.Signal) error {
 	select {
 	case err := <-p.done:
 		if p.ownGroup {
-			discard(syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)) // anything the group left behind
+			//nolint:errcheck // anything the group left behind; usually nothing is
+			_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
 		}
 		return err
 	case <-time.After(killGrace):

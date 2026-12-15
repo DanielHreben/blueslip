@@ -1,12 +1,15 @@
 package runner
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -35,15 +38,16 @@ func TestRunApprovedOnExit(t *testing.T) {
 func TestRunTimesOut(t *testing.T) {
 	noTerminal(t)
 	start := time.Now()
-	r, _ := runScript(t, "sleep 30.11 & sleep 30.11; wait", 300*time.Millisecond, nil)
+	sleep := uniqueSleep("11")
+	r, _ := runScript(t, sleep+" & "+sleep+"; wait", 300*time.Millisecond, nil)
 	if !r.TimedOut || r.Approved {
 		t.Fatalf("got %+v", r)
 	}
 	if time.Since(start) > 3*time.Second {
 		t.Errorf("took %s", time.Since(start))
 	}
-	// the whole group is gone: no sleep 30 left from this test
-	if out := pgrep(t, "^sleep 30.11$"); len(bytes.TrimSpace(out)) > 0 {
+	// the whole group is gone: no sleep left from this test
+	if out := pgrep(t, "^"+sleep+"$"); len(bytes.TrimSpace(out)) > 0 {
 		t.Errorf("left behind: %s", out)
 	}
 }
@@ -116,14 +120,15 @@ func TestRunInterruptedForwardsSignal(t *testing.T) {
 		killSelf(t, syscall.SIGTERM)
 	}()
 	start := time.Now()
-	r, _ := runScript(t, "sleep 30.12", time.Minute, make(chan struct{}))
+	sleep := uniqueSleep("12")
+	r, _ := runScript(t, sleep, time.Minute, make(chan struct{}))
 	if r.Interrupted != syscall.SIGTERM {
 		t.Fatalf("got %+v", r)
 	}
 	if time.Since(start) > 4*time.Second {
 		t.Errorf("took %s", time.Since(start))
 	}
-	if out := pgrep(t, "^sleep 30.12$"); len(bytes.TrimSpace(out)) > 0 {
+	if out := pgrep(t, "^"+sleep+"$"); len(bytes.TrimSpace(out)) > 0 {
 		t.Errorf("child left behind: %s", out)
 	}
 }
@@ -174,6 +179,12 @@ func TestRunKeepsIgnoredSignalsIgnored(t *testing.T) {
 	}
 }
 
+// uniqueSleep is a sleep of about 30 seconds whose command line no other test process shares, so
+// pgrep finds only this one's, even with copies of the suite running at once (as mutation testing does).
+func uniqueSleep(tag string) string {
+	return fmt.Sprintf("sleep 30.%s%d", tag, os.Getpid())
+}
+
 // pgrep returns what pgrep -f prints for pattern; it exits 1, printing nothing, when no process matches.
 func pgrep(t *testing.T, pattern string) []byte {
 	t.Helper()
@@ -205,4 +216,81 @@ func runPTYHelper() {
 		os.Exit(3) //nolint:revive // deep-exit: this helper runs only as the child, which reports by exit code
 	}
 	os.Exit(0) //nolint:revive // deep-exit: same as above
+}
+
+func TestCanOpen(t *testing.T) {
+	if canOpen(filepath.Join(t.TempDir(), "missing")) || !canOpen(os.Args[0]) {
+		t.Fatal("wrong answer")
+	}
+}
+
+func TestRunCantStart(t *testing.T) {
+	_, err := Run(context.Background(), filepath.Join(t.TempDir(), "missing"), nil, nil, Stdio{}, 0, nil)
+	if err == nil {
+		t.Fatal("no error for a missing program")
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk full") }
+
+func TestRunReportsOutputErrors(t *testing.T) {
+	var errb bytes.Buffer
+	stdio := Stdio{Out: failingWriter{}, Err: &errb}
+	_, err := Run(context.Background(), "/bin/sh", []string{"-c", "echo out"}, nil, stdio, 0, nil)
+	if err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// started starts name with args and returns it as a process, with its stdout.
+func started(t *testing.T, name string, args ...string) (*process, *bufio.Reader) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), name, args...) //nolint:gosec // G204: programs the tests name
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	return &process{cmd: cmd, done: done}, bufio.NewReader(out)
+}
+
+func TestStopKillsWhatIgnoresTERM(t *testing.T) {
+	p, out := started(t, "/bin/sh", "-c", "trap '' TERM; echo ready; exec sleep 30.13")
+	if line, err := out.ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("got %q, %v", line, err)
+	}
+	start := time.Now()
+	if err := p.stop(syscall.SIGTERM); err == nil {
+		t.Error("no error for a killed program")
+	}
+	if took := time.Since(start); took < killGrace {
+		t.Errorf("stopped after %s, before the grace time", took)
+	}
+	if code := exitCode(p.cmd.ProcessState); code != signalExitBase+int(syscall.SIGKILL) {
+		t.Errorf("exit %d", code)
+	}
+}
+
+// otherSignal is an os.Signal that isn't a syscall.Signal.
+type otherSignal struct{}
+
+func (otherSignal) String() string { return "other" }
+func (otherSignal) Signal()        {}
+
+func TestSignalledByOtherSignalSendsTERM(t *testing.T) {
+	p, _ := started(t, "sleep", "30.14")
+	w := &waiter{proc: p, start: time.Now()}
+	if err := w.signalled(otherSignal{}); err == nil {
+		t.Error("no error for a stopped program")
+	}
+	code := exitCode(p.cmd.ProcessState)
+	if code != signalExitBase+int(syscall.SIGTERM) || w.res.Interrupted != (otherSignal{}) {
+		t.Fatalf("exit %d, %+v", code, w.res)
+	}
 }

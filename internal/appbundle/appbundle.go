@@ -5,9 +5,7 @@ package appbundle
 
 import (
 	_ "embed"
-	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,47 +70,38 @@ func writeBundle(app, notifier, version string) error {
 	if err := os.RemoveAll(app); err != nil {
 		return fmt.Errorf("can't remove the old %s: %w", app, err)
 	}
-	macos := filepath.Join(app, "Contents", "MacOS")
-	if err := os.MkdirAll(macos, dirMode); err != nil {
-		return fmt.Errorf("can't create %s: %w", macos, err)
+	bin, err := os.ReadFile(notifier) //nolint:gosec // G304: copying the notifier binary the caller names is the point
+	if err != nil {
+		return fmt.Errorf("can't open %s: %w", notifier, err)
 	}
-	if err := copyFile(notifier, filepath.Join(macos, Executable)); err != nil {
-		return err
-	}
-	res := filepath.Join(app, "Contents", "Resources")
-	if err := os.MkdirAll(res, dirMode); err != nil {
-		return fmt.Errorf("can't create %s: %w", res, err)
-	}
-	iconPath := filepath.Join(res, "blueslip.icns")
-	if err := os.WriteFile(iconPath, icon, dataMode); err != nil {
-		return fmt.Errorf("can't write %s: %w", iconPath, err)
-	}
-	plistPath := filepath.Join(app, "Contents", "Info.plist")
-	if err := os.WriteFile(plistPath, []byte(infoPlist(version)), dataMode); err != nil {
-		return fmt.Errorf("can't write %s: %w", plistPath, err)
+	contents := filepath.Join(app, "Contents")
+	for _, f := range []bundleFile{
+		{filepath.Join(contents, "MacOS", Executable), bin, binaryMode},
+		{filepath.Join(contents, "Resources", "blueslip.icns"), icon, dataMode},
+		{filepath.Join(contents, "Info.plist"), []byte(infoPlist(version)), dataMode},
+	} {
+		if err := f.write(); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-// discard drops the error of a best-effort step.
-func discard(error) {}
+// bundleFile is one file of the bundle.
+type bundleFile struct {
+	path string
+	data []byte
+	mode os.FileMode
+}
 
-func copyFile(from, to string) error {
-	in, err := os.Open(from) //nolint:gosec // G304: copying the notifier binary the caller names is the point
-	if err != nil {
-		return fmt.Errorf("can't open %s: %w", from, err)
+// write writes the file, making its folder first.
+func (f bundleFile) write() error {
+	dir := filepath.Dir(f.path)
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return fmt.Errorf("can't create %s: %w", dir, err)
 	}
-	defer func() { discard(in.Close()) }() // read-only: a failed close loses nothing
-	const flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
-	out, err := os.OpenFile(to, flags, binaryMode) //nolint:gosec // G304: a path inside the bundle being built
-	if err != nil {
-		return fmt.Errorf("can't create %s: %w", to, err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		return fmt.Errorf("can't copy %s to %s: %w", from, to, errors.Join(err, out.Close()))
-	}
-	if err := out.Close(); err != nil {
-		return fmt.Errorf("can't write %s: %w", to, err)
+	if err := os.WriteFile(f.path, f.data, f.mode); err != nil {
+		return fmt.Errorf("can't write %s: %w", f.path, err)
 	}
 	return nil
 }

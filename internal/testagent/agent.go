@@ -5,10 +5,12 @@ package testagent
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -80,9 +82,16 @@ func (g *gated) SignWithFlags(key ssh.PublicKey, data []byte, flags agent.Signat
 // socket lives under /tmp to stay within the Unix socket path limit.
 func Start(tb testing.TB, mode Mode) *Agent {
 	tb.Helper()
-	sshPub, kr := newKeyring(tb)
 	// t.TempDir() is too long here: macOS temp paths overflow the Unix socket path limit.
-	dir, err := os.MkdirTemp("/tmp", "ta") //nolint:usetesting // see the comment above
+	return startIn(tb, mode, "/tmp", rand.Reader)
+}
+
+// startIn is Start with the folder the agent's own folder goes in, and the
+// source of the key.
+func startIn(tb testing.TB, mode Mode, base string, random io.Reader) *Agent {
+	tb.Helper()
+	sshPub, kr := newKeyring(tb, random)
+	dir, err := os.MkdirTemp(base, "ta") //nolint:usetesting // Start puts it in /tmp: see there
 	if err != nil {
 		tb.Fatal(err)
 	}
@@ -102,11 +111,9 @@ func Start(tb testing.TB, mode Mode) *Agent {
 	var wg sync.WaitGroup
 	tb.Cleanup(func() {
 		close(stop)
-		if err := l.Close(); err != nil {
-			tb.Error(err)
-		}
+		err := l.Close()
 		wg.Wait()
-		if err := os.RemoveAll(dir); err != nil {
+		if err = errors.Join(err, os.RemoveAll(dir)); err != nil {
 			tb.Error(err)
 		}
 	})
@@ -119,26 +126,27 @@ func closeConn(c net.Conn) {
 	c.Close() //nolint:errcheck,gosec,revive // see above
 }
 
-// newKeyring makes a keyring holding one fresh ed25519 key, comment "test-key".
-func newKeyring(tb testing.TB) (ssh.PublicKey, agent.ExtendedAgent) {
+// newKeyring makes a keyring holding one fresh ed25519 key from random, comment "test-key".
+func newKeyring(tb testing.TB, random io.Reader) (ssh.PublicKey, agent.ExtendedAgent) {
 	tb.Helper()
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	_, priv, err := ed25519.GenerateKey(random)
 	if err != nil {
 		tb.Fatal(err)
 	}
-	kr := agent.NewKeyring()
-	if err = kr.Add(agent.AddedKey{PrivateKey: priv, Comment: "test-key"}); err != nil {
+	return keyringFor(tb, priv)
+}
+
+// keyringFor makes a keyring holding key, comment "test-key".
+func keyringFor(tb testing.TB, key crypto.Signer) (ssh.PublicKey, agent.ExtendedAgent) {
+	tb.Helper()
+	//nolint:errcheck,forcetypeassert,revive // NewKeyring's keyring always is an ExtendedAgent
+	kr := agent.NewKeyring().(agent.ExtendedAgent)
+	sshPub, err := ssh.NewPublicKey(key.Public())
+	// a key type ssh doesn't know fails both
+	if err = errors.Join(err, kr.Add(agent.AddedKey{PrivateKey: key, Comment: "test-key"})); err != nil {
 		tb.Fatal(err)
 	}
-	sshPub, err := ssh.NewPublicKey(pub)
-	if err != nil {
-		tb.Fatal(err)
-	}
-	ext, ok := kr.(agent.ExtendedAgent)
-	if !ok {
-		tb.Fatal("keyring is not an extended agent")
-	}
-	return sshPub, ext
+	return sshPub, kr
 }
 
 // accept serves each connection on l until l closes. Every goroutine it starts is in wg.

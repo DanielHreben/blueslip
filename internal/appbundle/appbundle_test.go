@@ -1,6 +1,7 @@
 package appbundle
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -147,5 +148,88 @@ func TestVersionOfOtherPlists(t *testing.T) {
 		if IsOurs(app) {
 			t.Errorf("%s: someone else's bundle is ours", body)
 		}
+	}
+}
+
+func TestIsTemp(t *testing.T) {
+	if isTemp("/Users/me/Applications/BlueSlip.app") || !isTemp("/var/folders/x/BlueSlip.app") {
+		t.Fatal("wrong answer")
+	}
+}
+
+func TestBuildFailures(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "blueslip-notify")
+	mustWrite(t, bin, "binary", 0o755)
+	app := filepath.Join(dir, "BlueSlip.app")
+	for failing, want := range map[string]string{"codesign": "codesign: ", lsregister: "lsregister: "} {
+		b := Builder{AllowTemp: true, Run: func(name string, _ ...string) error {
+			if name == failing {
+				return errors.New("refused")
+			}
+			return nil
+		}}
+		if err := b.Build(app, bin, "1"); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%s: %v", failing, err)
+		}
+	}
+	b := Builder{AllowTemp: true, Run: func(string, ...string) error { return nil }}
+	err := b.Build(app, filepath.Join(dir, "missing"), "1")
+	if err == nil || !strings.Contains(err.Error(), "can't open") {
+		t.Errorf("missing notifier: %v", err)
+	}
+}
+
+// readOnly makes dir read-only until the test ends.
+func readOnly(t *testing.T, dir string) {
+	t.Helper()
+	//nolint:gosec // G302: read-only, so nothing in it can be added or removed
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		//nolint:gosec // G302: the test's own folder, made writable again so it can be removed
+		if err := os.Chmod(dir, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+func TestWriteBundleCantRemoveOldBundle(t *testing.T) {
+	app := filepath.Join(t.TempDir(), "BlueSlip.app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	readOnly(t, app)
+	if err := writeBundle(app, "/unused", "1"); err == nil || !strings.Contains(err.Error(), "can't remove") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestWriteBundleCantWrite(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "blueslip-notify")
+	mustWrite(t, bin, "binary", 0o755)
+	apps := filepath.Join(dir, "Applications")
+	if err := os.Mkdir(apps, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	readOnly(t, apps)
+	if err := writeBundle(filepath.Join(apps, "BlueSlip.app"), bin, "1"); err == nil ||
+		!strings.Contains(err.Error(), "can't create") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestBundleFileWriteFailures(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "file")
+	mustWrite(t, file, "x", 0o600)
+	if err := (bundleFile{path: filepath.Join(file, "sub", "f")}).write(); err == nil ||
+		!strings.Contains(err.Error(), "can't create") {
+		t.Errorf("folder under a file: %v", err)
+	}
+	if err := (bundleFile{path: dir}).write(); err == nil || !strings.Contains(err.Error(), "can't write") {
+		t.Errorf("a folder in the way: %v", err)
 	}
 }

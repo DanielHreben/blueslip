@@ -49,13 +49,16 @@ func appKind() Kind {
 // NewApp returns the BlueSlip.app notifier: the app in ~/Applications, built
 // from the blueslip-notify next to blueslip.
 func NewApp(o Options) *App {
-	return &App{
+	a := &App{
 		Path:     filepath.Join(o.Home, "Applications", "BlueSlip.app"),
 		notifier: filepath.Join(filepath.Dir(o.Self), appbundle.Executable),
 		blueslip: o.Blueslip,
 		version:  o.Version,
+		start:    startDetached,
 		builder:  appbundle.Builder{Run: runTool},
 	}
+	a.check = a.runCheck
+	return a
 }
 
 // runTool runs one of the build tools (codesign, lsregister) by name.
@@ -72,11 +75,7 @@ func (*App) Name() string { return AppName }
 
 // Post launches the app in the background to post n, without waiting.
 func (a *App) Post(n Notification) error {
-	start := a.start
-	if start == nil {
-		start = startDetached
-	}
-	return start("open", "-g", "-n", a.Path, "--args", "post", n.Title, n.Subtitle, n.Body, a.blueslip)
+	return a.start("open", "-g", "-n", a.Path, "--args", "post", n.Title, n.Subtitle, n.Body, a.blueslip)
 }
 
 func startDetached(name string, args ...string) error {
@@ -169,11 +168,7 @@ func (a *App) build() (setup.Record, error) {
 // allowed asks the app whether notifications are allowed (the first time,
 // macOS asks the owner).
 func (a *App) allowed() error {
-	check := a.check
-	if check == nil {
-		check = a.runCheck
-	}
-	out, err := check()
+	out, err := a.check()
 	if err != nil {
 		return fmt.Errorf("%s didn't answer: %w", a.Path, err)
 	}
@@ -190,7 +185,16 @@ func (a *App) allowed() error {
 	return fmt.Errorf("%s: %s", a.Path, strings.TrimSpace(out))
 }
 
+// runCheck asks the app whether notifications are allowed.
 func (a *App) runCheck() (string, error) {
+	return answer(func(ctx context.Context, out string) error {
+		//nolint:gosec // G204: a.Path is the app bundle this notifier was configured with
+		return exec.CommandContext(ctx, "open", "-W", "-n", "--stdout", out, a.Path, "--args", "check").Run()
+	})
+}
+
+// answer has open write the app's answer to a new file, and reads it.
+func answer(open func(ctx context.Context, out string) error) (string, error) {
 	// open --stdout doesn't write into a file that already exists: give it a new path
 	dir, err := os.MkdirTemp("", "blueslip-check-")
 	if err != nil {
@@ -200,9 +204,7 @@ func (a *App) runCheck() (string, error) {
 	out := filepath.Join(dir, "out")
 	ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
 	defer cancel()
-	//nolint:gosec // G204: a.Path is the app bundle this notifier was configured with
-	cmd := exec.CommandContext(ctx, "open", "-W", "-n", "--stdout", out, a.Path, "--args", "check")
-	if err = cmd.Run(); err != nil {
+	if err = open(ctx, out); err != nil {
 		return "", fmt.Errorf("open: %w", err)
 	}
 	b, err := os.ReadFile(out) //nolint:gosec // G304: out is inside the temp dir made above
