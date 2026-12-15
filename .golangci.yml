@@ -89,6 +89,9 @@ linters:
             - "fmt.Fprint"
             - "fmt.Fprintf"
             - "fmt.Fprintln"
+            # bytes.Buffer's writes always return nil: a buffer that can't grow panics instead.
+            - "bytes.Buffer.WriteString"
+            - "bytes.Buffer.WriteByte"
     staticcheck:
       checks: ["all"]
     tagliatelle:

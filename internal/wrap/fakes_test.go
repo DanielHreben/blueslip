@@ -39,6 +39,7 @@ func (n *fakeNotifier) Post(m notify.Notification) error {
 }
 func (*fakeNotifier) Name() string                   { return "fake" }
 func (*fakeNotifier) Setup() ([]setup.Change, error) { return nil, nil }
+func (*fakeNotifier) Remove() []setup.Change         { return nil }
 func (*fakeNotifier) Checks() []setup.Check          { return nil }
 
 type fakeProc struct {

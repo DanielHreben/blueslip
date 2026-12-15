@@ -25,6 +25,9 @@ type Notifier interface {
 	// Setup is what install should change for notices to work; none when
 	// they already do. An error means install can't set it up.
 	Setup() ([]setup.Change, error)
+	// Remove is what uninstall should change to take away what Setup made;
+	// none when there's nothing of Blue Slip's left.
+	Remove() []setup.Change
 	// Checks are doctor's checks, each with its own fix.
 	Checks() []setup.Check
 }
@@ -128,6 +131,9 @@ func (None) Post(Notification) error { return nil }
 
 // Setup needs nothing.
 func (None) Setup() ([]setup.Change, error) { return nil, nil }
+
+// Remove has nothing to take away.
+func (None) Remove() []setup.Change { return nil }
 
 // Checks reports that requests come without a notice.
 func (None) Checks() []setup.Check {

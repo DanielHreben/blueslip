@@ -8,17 +8,17 @@ key agent is refused (in enforce mode) without a prompt.
 
 The hook never blocks Claude Code: it always exits 0 and prints nothing on stdout.
 
-Add to `~/.claude/settings.json`:
+`blueslip install` offers to add it to `~/.claude/settings.json` when it finds `~/.claude`, and `blueslip uninstall`
+removes it. Either changes only the hook's own entry, and refuses, saying what to change by hand, if the file isn't
+JSON it can read or changes while it's being edited. `blueslip doctor` says whether the hook is installed.
+
+To add it by hand, put this in the `"hooks"` → `"PreToolUse"` list of `~/.claude/settings.json`:
 
 ```json
 {
-  "hooks": {
-    "PreToolUse": [
-      {
-        "matcher": "Bash",
-        "hooks": [{ "type": "command", "command": "blueslip hook claude-code" }]
-      }
-    ]
-  }
+  "matcher": "Bash",
+  "hooks": [{ "type": "command", "command": "~/.local/bin/blueslip hook claude-code" }]
 }
 ```
+
+with `~` written out as your home folder.

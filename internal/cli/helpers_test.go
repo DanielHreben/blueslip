@@ -38,7 +38,7 @@ func newEnv(t *testing.T) *testEnv {
 	root := realTempDir(t)
 	repo := filepath.Join(root, "repo")
 	mustMkdirAll(t, filepath.Join(repo, "sub"), 0o755)
-	mustGit(t, nil, "init", "-q", repo)
+	mustGit(t, "init", "-q", repo)
 	st, err := store.NewFiles(filepath.Join(root, "reasons"), filepath.Join(root, "log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
@@ -133,10 +133,10 @@ func gitCommand(env []string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// mustGit runs git, with env (nil: this process's) and fails the test if it does.
-func mustGit(t *testing.T, env []string, args ...string) {
+// mustGit runs git with this process's environment and fails the test if git does.
+func mustGit(t *testing.T, args ...string) {
 	t.Helper()
-	if out, err := gitCommand(env, args...).CombinedOutput(); err != nil {
+	if out, err := gitCommand(nil, args...).CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v %s", args, err, out)
 	}
 }

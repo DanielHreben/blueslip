@@ -1,6 +1,6 @@
 # 0036. uninstall undoes what install did, and runs only from the owner's own terminal
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

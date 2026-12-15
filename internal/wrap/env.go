@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/DanielHreben/blueslip/internal/backend"
@@ -30,7 +32,8 @@ type Env struct {
 	Stderr   io.Writer
 	Getenv   func(string) string
 	Version  string
-	Self     string       // this binary's path
+	Self     string       // this binary's resolved path
+	Invoked  string       // the path it was run by, unresolved
 	Wd       string       // the working folder
 	PPID     int          // the caller's pid
 	Stdio    runner.Stdio // for the real program
@@ -96,7 +99,7 @@ func (e *Env) notifyOptions() notify.Options {
 }
 
 func sameFile(a, b string) bool {
-	fa, err1 := os.Stat(a)
+	fa, err1 := os.Stat(a) //nolint:gosec // G703: only compares two of the owner's own paths
 	fb, err2 := os.Stat(b)
 	return err1 == nil && err2 == nil && os.SameFile(fa, fb)
 }
@@ -109,6 +112,7 @@ func (e *Env) locate() []error {
 			self = resolved // LocalCommand must call "blueslip", not the ssh link
 		}
 		e.Self = self
+		e.Invoked = invokedPath(os.Args[0], self)
 	} else {
 		errs = append(errs, err)
 	}
@@ -149,6 +153,24 @@ func (e *Env) guardedAgent(socket string) backend.Backend {
 		}
 	}
 	return nil
+}
+
+// invokedPath is the path the owner ran this binary by, before links are
+// followed: arg0 itself when it names a path, else where PATH finds it. When
+// neither leads here, it's self.
+func invokedPath(arg0, self string) string {
+	p := arg0
+	if !strings.Contains(arg0, "/") {
+		found, err := exec.LookPath(arg0)
+		if err != nil {
+			return self
+		}
+		p = found
+	}
+	if abs, err := filepath.Abs(p); err == nil && sameFile(abs, self) {
+		return abs
+	}
+	return self
 }
 
 func fileExists(p string) bool {

@@ -30,21 +30,18 @@ func Main(env *wrap.Env, _ string, args []string, stdin io.Reader, stdout io.Wri
 	if len(args) == 0 {
 		return usage(env)
 	}
-	switch args[0] {
-	case "lodge":
-		return Reason(env, args[1:])
-	case "doctor":
-		return Doctor(env, stdout)
-	case "install":
-		return Install(env, args[1:], stdin, stdout)
-	case "hook":
-		return Hook(env, args[1:], stdin)
-	case "log":
-		return Log(env, args[1:], stdout)
-	case "stats":
-		return Stats(env, args[1:], stdout)
-	case "mark":
-		return mark(env, args[1:])
+	verbs := map[string]func([]string) int{
+		"lodge":     func(a []string) int { return Reason(env, a) },
+		"doctor":    func([]string) int { return Doctor(env, stdout) },
+		"install":   func(a []string) int { return Install(env, a, stdin, stdout) },
+		"uninstall": func(a []string) int { return Uninstall(env, a, stdin, stdout) },
+		"hook":      func(a []string) int { return Hook(env, a, stdin) },
+		"log":       func(a []string) int { return Log(env, a, stdout) },
+		"stats":     func(a []string) int { return Stats(env, a, stdout) },
+		"mark":      func(a []string) int { return mark(env, a) },
+	}
+	if run, ok := verbs[args[0]]; ok {
+		return run(args[1:])
 	}
 	if strings.ContainsAny(args[0], " \t") { // looks like a reason without the verb
 		outf(env.Stderr, "blueslip: did you mean: blueslip lodge %q%s\n", args[0], quoteArgs(args[1:]))
@@ -87,7 +84,8 @@ func capTTL(env *wrap.Env, ttl time.Duration) time.Duration {
 
 func usage(env *wrap.Env) int {
 	outln(env.Stderr, `usage: blueslip lodge "<why>" [--key K] [--to HOST] [--repo PATH] [--ttl D]`)
-	outln(env.Stderr, "       blueslip doctor | install | log [--last N] [--since D] [--show] | stats | hook claude-code")
+	outln(env.Stderr, "       blueslip doctor | install | uninstall | stats | hook <agent>")
+	outln(env.Stderr, "       blueslip log [--last N] [--since D] [--show]")
 	return exitUsage
 }
 

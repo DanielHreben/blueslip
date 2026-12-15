@@ -1,6 +1,6 @@
 # 0037. Changes to other tools' files are checked before they're written, and written safely
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

@@ -105,6 +105,22 @@ func (a *App) Setup() ([]setup.Change, error) {
 	}}, nil
 }
 
+// Remove deletes the app, if it's one Blue Slip built.
+func (a *App) Remove() []setup.Change {
+	if !appbundle.IsOurs(a.Path) {
+		return nil
+	}
+	return []setup.Change{{
+		Describe: "remove " + a.Path,
+		Apply: func() (setup.Record, error) {
+			if err := os.RemoveAll(a.Path); err != nil {
+				return setup.Record{}, fmt.Errorf("can't remove %s: %w", a.Path, err)
+			}
+			return setup.Record{Kind: setup.KindNotifier, Target: AppName, Value: a.Path}, nil
+		},
+	}}
+}
+
 // Checks checks that the app is there and built for this version (decision
 // 0028), then asks it whether notifications are allowed.
 func (a *App) Checks() []setup.Check {

@@ -24,14 +24,30 @@ the key agent's own prompt stays the trusted one.
 
 ## Install
 
+With Homebrew:
+
+```bash
+brew tap DanielHreben/blueslip https://github.com/DanielHreben/blueslip
+brew install blueslip
+```
+
+Or with Go:
+
 ```bash
 go install github.com/DanielHreben/blueslip/cmd/...@v0.4.0   # blueslip and blueslip-notify
+```
+
+Then:
+
+```bash
 blueslip install   # links ~/.local/bin/ssh, blueslip, blueslip-sign, scp and sftp, points git at them, builds ~/Applications/BlueSlip.app; asks first
 blueslip doctor
 ```
 
-Run `blueslip install` again after every upgrade: it rebuilds the app for the new version, and `blueslip doctor`
-fails until it has. `~/.local/bin` must come before the real `ssh` on `PATH`. Settings live in `~/.config/blueslip/config.toml`
+`blueslip install` then offers the hook of each coding agent it finds, each with its own question (`--yes` answers yes
+to all). Run `blueslip install` again after every upgrade: it rebuilds the app for the new version, and
+`blueslip doctor` fails until it has. `blueslip uninstall`, run from your own terminal, undoes what install did and
+keeps the config, the log and slips. `~/.local/bin` must come before the real `ssh` on `PATH`. Settings live in `~/.config/blueslip/config.toml`
 (all optional):
 
 ```toml
@@ -72,7 +88,8 @@ When Blue Slip stops a request, it says why on stderr and exits with its own cod
 | 83 | setup problem | run `blueslip doctor`; don't call ssh directly; tell the owner |
 | 84 | several refusals in a row | stop and ask the owner |
 
-Claude Code can lodge slips automatically: see [`integrations/claude-code`](integrations/claude-code/README.md).
+Claude Code can lodge slips automatically: `blueslip install` offers its hook. See
+[`integrations/claude-code`](integrations/claude-code/README.md).
 
 ## For the owner
 

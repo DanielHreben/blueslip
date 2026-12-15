@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DanielHreben/blueslip/internal/integration"
 	"github.com/DanielHreben/blueslip/internal/setup"
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
@@ -50,7 +51,13 @@ func gitGlobal(env *wrap.Env, args ...string) (string, error) {
 	// git with the caller's arguments is what this tool exists to run.
 	cmd := exec.CommandContext( //nolint:gosec // G204: see above
 		context.Background(), "git", append([]string{gitConfigVerb, "--global"}, args...)...)
-	cmd.Env = append(os.Environ(), "HOME="+homeOf(env))
+	// Only the env's own GIT_CONFIG_GLOBAL counts, never this process's.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "GIT_CONFIG_GLOBAL=") && !strings.HasPrefix(kv, "HOME=") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "HOME="+homeOf(env))
 	if g := env.Getenv("GIT_CONFIG_GLOBAL"); g != "" {
 		cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+g)
 	}
@@ -115,6 +122,11 @@ func checks(env *wrap.Env) []setup.Check {
 	cs = append(cs, checkBackends(env)...)
 	cs = append(cs, checkStore(env)...)
 	cs = append(cs, env.Notifier.Checks()...)
+	for _, agent := range integration.All(integrationOptions(env)) {
+		if agent.Found() {
+			cs = append(cs, agent.Check())
+		}
+	}
 	if jumps, ok := checkJumpHosts(env, realBins.ssh); ok {
 		cs = append(cs, jumps)
 	}
@@ -316,134 +328,4 @@ func Doctor(env *wrap.Env, out io.Writer) int {
 		}
 	}
 	return code
-}
-
-// installPlan is what `blueslip install` means to change.
-type installPlan struct {
-	env      *wrap.Env
-	bin      string
-	links    []string
-	settings [][2]string    // git config key and the value to give it
-	notifier []setup.Change // what the notifier needs set up
-	todo     []string       // each change, worded for the owner
-}
-
-func (p *installPlan) linked(l string) bool {
-	target, err := os.Readlink(l)
-	return err == nil && sameFile(target, p.env.Self)
-}
-
-// planLinks adds the links still to make; ok is false (with the reason printed) when one is in the way.
-func (p *installPlan) planLinks(out io.Writer) bool {
-	for _, l := range p.links {
-		if p.linked(l) {
-			continue
-		}
-		if _, err := os.Lstat(l); err == nil {
-			outf(out, "blueslip: %s exists and isn't a link to blueslip; move it away and run install again\n", l)
-			return false
-		}
-		p.todo = append(p.todo, "link "+l+" → "+p.env.Self)
-	}
-	return true
-}
-
-// planNotifier adds what the notifier needs set up; ok is false (with the reason printed) when it can't be.
-func (p *installPlan) planNotifier(out io.Writer) bool {
-	changes, err := p.env.Notifier.Setup()
-	if err != nil {
-		outf(out, "blueslip: notifier %s: %v\n", p.env.Notifier.Name(), err)
-		return false
-	}
-	p.notifier = changes
-	for _, c := range changes {
-		p.todo = append(p.todo, c.Describe)
-	}
-	return true
-}
-
-func (p *installPlan) planSettings() {
-	for _, s := range p.settings {
-		if cur := gitSetting(p.env, s[0]); cur != s[1] {
-			p.todo = append(p.todo, fmt.Sprintf("git config --global %s %s (was %q)", s[0], s[1], cur))
-		}
-	}
-}
-
-// list shows the owner each change.
-func (p *installPlan) list(out io.Writer) {
-	outln(out, "blueslip install will:")
-	for _, t := range p.todo {
-		outln(out, "  "+t)
-	}
-}
-
-// askOwner puts the question to the owner and reports whether they said yes.
-func askOwner(in io.Reader, out io.Writer) bool {
-	outf(out, "Apply these changes? [y/N] ")
-	sc := bufio.NewScanner(in)
-	sc.Scan()
-	if a := strings.TrimSpace(strings.ToLower(sc.Text())); a != "y" && a != "yes" {
-		outln(out, "nothing changed")
-		return false
-	}
-	return true
-}
-
-// apply makes the changes; false (with the reason printed) when one fails.
-func (p *installPlan) apply(out io.Writer) bool {
-	if err := mkdirShared(p.bin); err != nil {
-		outln(out, "blueslip:", err)
-		return false
-	}
-	for _, l := range p.links {
-		if p.linked(l) {
-			continue
-		}
-		if err := os.Symlink(p.env.Self, l); err != nil {
-			outln(out, "blueslip:", err)
-			return false
-		}
-	}
-	for _, s := range p.settings {
-		if _, err := gitGlobal(p.env, s[0], s[1]); err != nil {
-			outf(out, "blueslip: git config %s: %v\n", s[0], err)
-			return false
-		}
-	}
-	for _, c := range p.notifier {
-		if _, err := c.Apply(); err != nil {
-			outln(out, "blueslip:", err)
-			return false
-		}
-	}
-	return true
-}
-
-// Install links ssh, blueslip-sign, scp and sftp in ~/.local/bin and points git at them.
-func Install(env *wrap.Env, args []string, in io.Reader, out io.Writer) int {
-	yes := len(args) > 0 && args[0] == "--yes"
-	bin := binDir(env)
-	// blueslip itself too: agents run `blueslip lodge "<why>"`; scp and sftp start ssh
-	// by full path, so they get links of their own.
-	sign, ssh := filepath.Join(bin, "blueslip-sign"), filepath.Join(bin, "ssh")
-	p := &installPlan{
-		env: env, bin: bin,
-		links: []string{
-			ssh, sign, filepath.Join(bin, "blueslip"), filepath.Join(bin, "scp"), filepath.Join(bin, "sftp"),
-		},
-		settings: [][2]string{{"gpg.ssh.program", sign}, {"core.sshCommand", ssh}},
-	}
-	if !p.planLinks(out) || !p.planNotifier(out) {
-		return exitFailed
-	}
-	p.planSettings()
-	if len(p.todo) > 0 {
-		p.list(out)
-		if !yes && !askOwner(in, out) || !p.apply(out) {
-			return exitFailed
-		}
-	}
-	outln(out)
-	return Doctor(env, out)
 }

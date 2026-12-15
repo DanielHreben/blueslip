@@ -1,0 +1,267 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/DanielHreben/blueslip/internal/procinfo"
+	"github.com/DanielHreben/blueslip/internal/setup"
+)
+
+// ownerProc is the owner typing in Terminal.
+type ownerProc struct{}
+
+func (ownerProc) Ancestors(int) ([]procinfo.Proc, error) {
+	return []procinfo.Proc{{PID: 2, Name: "zsh"}, {PID: 1, Name: "Terminal"}}, nil
+}
+func (ownerProc) HasTTY() bool { return true }
+
+const hookCommandSuffix = " hook claude-code"
+
+func (w *setupWorld) link(name string) string { return filepath.Join(w.home, ".local", "bin", name) }
+
+func (w *setupWorld) settingsPath() string { return filepath.Join(w.home, ".claude", "settings.json") }
+
+// withClaude makes ~/.claude, so Claude Code is found, with settings if body isn't empty.
+func (w *setupWorld) withClaude(t *testing.T, body string) *setupWorld {
+	t.Helper()
+	mustMkdirAll(t, filepath.Join(w.home, ".claude"), 0o700)
+	if body != "" {
+		if err := os.WriteFile(w.settingsPath(), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return w
+}
+
+func (w *setupWorld) install(t *testing.T, answers string, args ...string) string {
+	t.Helper()
+	var out bytes.Buffer
+	Install(&w.env, args, strings.NewReader(answers), &out)
+	return out.String()
+}
+
+func TestInstallRecordsChanges(t *testing.T) {
+	w := newSetup(t)
+	mustGit(t, "config", "--file", filepath.Join(w.home, ".gitconfig"), keySSHCommand, "ssh -v")
+	w.install(t, "", flagYes)
+	recs, err := setup.LoadRecords(w.env.Paths.Install)
+	if err != nil || len(recs) != 7 {
+		t.Fatalf("records %+v, %v", recs, err)
+	}
+	w.assertGitRecords(t, recs)
+	if r, ok := setup.Find(recs, setup.KindLink, w.link(linkSCP)); !ok || r.Value != w.self {
+		t.Errorf("link record %+v", r)
+	}
+}
+
+// assertGitRecords checks install recorded git's settings as they were before it.
+func (w *setupWorld) assertGitRecords(t *testing.T, recs []setup.Record) {
+	t.Helper()
+	r, ok := setup.Find(recs, setup.KindGit, keySSHCommand)
+	if !ok || r.Previous == nil || *r.Previous != "ssh -v" || r.Value != w.link(linkSSH) {
+		t.Errorf("git record %+v", r)
+	}
+	if r, ok := setup.Find(recs, setup.KindGit, keySignProgram); !ok || r.Previous != nil {
+		t.Errorf("unset setting recorded as %+v", r)
+	}
+}
+
+func TestInstallTwiceChangesNothing(t *testing.T) {
+	w := newSetup(t)
+	w.install(t, "", flagYes)
+	if out := w.install(t, "", flagYes); strings.Contains(out, "will:") {
+		t.Errorf("a second install changed something:\n%s", out)
+	}
+}
+
+func TestInstallLinksToThePathRun(t *testing.T) {
+	w := newSetup(t)
+	brew := filepath.Join(w.home, "brew", "bin", "blueslip")
+	mustMkdirAll(t, filepath.Dir(brew), 0o755)
+	if err := os.Symlink(w.self, brew); err != nil {
+		t.Fatal(err)
+	}
+	w.env.Invoked = brew
+	w.install(t, "", flagYes)
+	if dest, err := os.Readlink(w.link(linkSSH)); err != nil || dest != brew {
+		t.Fatalf("ssh → %q, %v", dest, err)
+	}
+	w.env.Invoked = w.link(linkSelf) // run through install's own link: keep its target
+	if out := w.install(t, "", flagYes); strings.Contains(out, "will:") {
+		t.Errorf("relinked:\n%s", out)
+	}
+}
+
+func TestInstallRelinksABlueslipAnUpgradeRemoved(t *testing.T) {
+	w := newSetup(t)
+	mustMkdirAll(t, filepath.Join(w.home, ".local", "bin"), 0o755)
+	if err := os.Symlink(filepath.Join(w.home, "Cellar", "0.3", "bin", "blueslip"), w.link(linkSSH)); err != nil {
+		t.Fatal(err)
+	}
+	out := w.install(t, "", flagYes)
+	if dest, err := os.Readlink(w.link(linkSSH)); err != nil || dest != w.self || !strings.Contains(out, "(was →") {
+		t.Fatalf("ssh → %q, %v:\n%s", dest, err, out)
+	}
+}
+
+func TestInstallOffersEachHook(t *testing.T) {
+	w := newSetup(t).withClaude(t, `{"model": "opus"}`)
+	out := w.install(t, "y\nn\n")
+	if !strings.Contains(out, "Add this hook? [y/N]") || !strings.Contains(out, "hook skipped") {
+		t.Fatalf("no question:\n%s", out)
+	}
+	if strings.Contains(mustRead(t, w.settingsPath()), "hook claude-code") {
+		t.Fatal("added after a no")
+	}
+	if !strings.Contains(out, "warn hook claude-code") {
+		t.Errorf("doctor doesn't list the hook:\n%s", out)
+	}
+	out = w.install(t, "y\n")
+	settings := mustRead(t, w.settingsPath())
+	if !strings.Contains(settings, w.link(linkSelf)+hookCommandSuffix) || !strings.Contains(settings, `"model": "opus"`) {
+		t.Fatalf("settings:\n%s\n%s", settings, out)
+	}
+	if !strings.Contains(out, "ok   hook claude-code") {
+		t.Errorf("doctor:\n%s", out)
+	}
+	if out := w.install(t, ""); strings.Contains(out, "Add this hook?") {
+		t.Errorf("asked again:\n%s", out)
+	}
+}
+
+func TestInstallHookInUnreadableSettings(t *testing.T) {
+	w := newSetup(t).withClaude(t, "{ not json")
+	out := w.install(t, "", flagYes)
+	if !strings.Contains(out, "add this to") || mustRead(t, w.settingsPath()) != "{ not json" {
+		t.Fatalf("out:\n%s", out)
+	}
+}
+
+func TestInstallYesAddsHooks(t *testing.T) {
+	w := newSetup(t).withClaude(t, "")
+	w.install(t, "", flagYes)
+	if !strings.Contains(mustRead(t, w.settingsPath()), hookCommandSuffix) {
+		t.Fatal("no hook")
+	}
+	recs, err := setup.LoadRecords(w.env.Paths.Install)
+	if r, ok := setup.Find(recs, setup.KindHook, claudeCodeArg); err != nil || !ok || r.Value != w.settingsPath() {
+		t.Fatalf("hook record %+v, %v", r, err)
+	}
+}
+
+func TestUninstallUndoesInstall(t *testing.T) {
+	w := newSetup(t).withClaude(t, `{"model": "opus"}`)
+	gitconfig := filepath.Join(w.home, ".gitconfig")
+	mustGit(t, "config", "--file", gitconfig, keySSHCommand, "ssh -v")
+	w.install(t, "", flagYes)
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	for _, name := range linkNames() {
+		if _, err := os.Lstat(w.link(name)); !os.IsNotExist(err) {
+			t.Errorf("%s still there", name)
+		}
+	}
+	if got := w.gitGet(t, keySSHCommand); got != "ssh -v" {
+		t.Errorf("core.sshCommand %q", got)
+	}
+	if got := w.gitGet(t, keySignProgram); got != "" {
+		t.Errorf("gpg.ssh.program %q", got)
+	}
+	if got := mustRead(t, w.settingsPath()); strings.Contains(got, "hook") || !strings.Contains(got, "opus") {
+		t.Errorf("settings %s", got)
+	}
+	w.assertGone(t, out.String())
+}
+
+// assertGone checks what's left after uninstall: no record, and the farewell said.
+func (w *setupWorld) assertGone(t *testing.T, out string) {
+	t.Helper()
+	if _, err := os.Stat(w.env.Paths.Install); !os.IsNotExist(err) {
+		t.Error("record kept")
+	}
+	for _, want := range []string{"kept: the config", "rm " + w.self} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestUninstallLeavesWhatChanged(t *testing.T) {
+	w := newSetup(t)
+	w.install(t, "", flagYes)
+	gitconfig := filepath.Join(w.home, ".gitconfig")
+	mustGit(t, "config", "--file", gitconfig, keySSHCommand, "ssh -4")
+	if err := os.Remove(w.link(linkSCP)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("/usr/bin/scp", w.link(linkSCP)); err != nil {
+		t.Fatal(err)
+	}
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	if w.gitGet(t, keySSHCommand) != "ssh -4" {
+		t.Error("the owner's git setting changed")
+	}
+	if dest, err := os.Readlink(w.link(linkSCP)); err != nil || dest != "/usr/bin/scp" {
+		t.Error("the owner's link changed")
+	}
+	for _, want := range []string{"left alone: git's core.sshCommand", "left alone: " + w.link(linkSCP)} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("no %q:\n%s", want, out.String())
+		}
+	}
+}
+
+func TestUninstallWithoutRecord(t *testing.T) {
+	w := newSetup(t)
+	w.install(t, "", flagYes)
+	mustGit(t, "config", "--file", filepath.Join(w.home, ".gitconfig"), keySignProgram, "/opt/other-sign")
+	if err := os.Remove(w.env.Paths.Install); err != nil {
+		t.Fatal(err)
+	}
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, nil, strings.NewReader("y\n"), &out); code != 0 {
+		t.Fatalf("exit %d:\n%s", code, out.String())
+	}
+	if _, err := os.Lstat(w.link(linkSSH)); !os.IsNotExist(err) || w.gitGet(t, keySSHCommand) != "" {
+		t.Errorf("Blue Slip's changes stayed:\n%s", out.String())
+	}
+	if w.gitGet(t, keySignProgram) != "/opt/other-sign" || !strings.Contains(out.String(), "isn't Blue Slip's") {
+		t.Errorf("someone else's setting:\n%s", out.String())
+	}
+	out.Reset()
+	if code := Uninstall(&w.env, nil, strings.NewReader(""), &out); code != 0 ||
+		!strings.Contains(out.String(), "nothing of Blue Slip's left") {
+		t.Errorf("second uninstall: exit %d:\n%s", code, out.String())
+	}
+}
+
+func TestUninstallRefusesAgentsAndNo(t *testing.T) {
+	w := newSetup(t)
+	w.install(t, "", flagYes)
+	var errOut bytes.Buffer
+	w.env.Stderr = &errOut
+	if code := Uninstall(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{}); code != exitFailed ||
+		!strings.Contains(errOut.String(), "owner's own terminal") {
+		t.Fatalf("agent: exit %d: %s", code, errOut.String())
+	}
+	w.env.Proc = ownerProc{}
+	var out bytes.Buffer
+	if code := Uninstall(&w.env, nil, strings.NewReader("n\n"), &out); code != exitFailed {
+		t.Fatalf("no: exit %d", code)
+	}
+	if _, err := os.Lstat(w.link(linkSSH)); err != nil {
+		t.Error("changed after a no")
+	}
+}

@@ -177,3 +177,21 @@ func TestAppRunCheckWithoutApp(t *testing.T) {
 		t.Fatal("no error for a missing app")
 	}
 }
+
+func TestAppRemove(t *testing.T) {
+	a := testApp(t)
+	if changes := a.Remove(); changes != nil {
+		t.Fatalf("no app: %v", changes)
+	}
+	mustBuild(t, a)
+	changes := a.Remove()
+	if len(changes) != 1 || changes[0].Describe != "remove "+a.Path {
+		t.Fatalf("got %v", changes)
+	}
+	if _, err := changes[0].Apply(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(a.Path); !os.IsNotExist(err) {
+		t.Fatal("the app is still there")
+	}
+}

@@ -1,6 +1,6 @@
 # 0035. install offers each agent's hook on its own, through one integration interface
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-13
 
 ## Context

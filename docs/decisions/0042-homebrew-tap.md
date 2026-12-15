@@ -1,6 +1,6 @@
 # 0042. Blue Slip is also offered through a Homebrew tap, with links that survive upgrades
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-15
 
 ## Context

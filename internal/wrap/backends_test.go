@@ -42,7 +42,7 @@ func TestOpenBackends(t *testing.T) {
 
 func TestGuardedAgentAndLabel(t *testing.T) {
 	first := namedBackend{fakeBackend{socket: sockA}, bitwardenName}
-	second := namedBackend{fakeBackend{socket: sockB}, "other"}
+	second := namedBackend{fakeBackend{socket: sockB}, "secondkind"}
 	env := Env{Backends: []backend.Backend{first, second}}
 	if got := env.guardedAgent(sockB); got != second {
 		t.Fatalf("guarded agent %v", got)
@@ -51,7 +51,7 @@ func TestGuardedAgentAndLabel(t *testing.T) {
 		t.Fatal("an unknown socket is guarded")
 	}
 	r := &request{env: env, agent: second}
-	if got := r.agentLabel(); got != "other" {
+	if got := r.agentLabel(); got != "secondkind" {
 		t.Errorf("label %q", got)
 	}
 	r.env.Backends = []backend.Backend{first, namedBackend{fakeBackend{socket: sockB}, bitwardenName}}

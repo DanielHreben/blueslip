@@ -17,18 +17,19 @@ func TestAppleScriptQuotes(t *testing.T) {
 	}
 }
 
-func TestOsascriptPostAndChecks(t *testing.T) {
+func TestOsascriptPostAndSetup(t *testing.T) {
 	var posted string
-	o := &Osascript{
-		start: func(script string) error { posted = script; return nil },
-		run:   func(context.Context, string) error { return nil },
-	}
+	o := &Osascript{start: func(script string) error { posted = script; return nil }}
 	if err := o.Post(Notification{Title: "t", Subtitle: "s", Body: "b"}); err != nil || !strings.Contains(posted, `"t"`) {
 		t.Fatalf("post: %q %v", posted, err)
 	}
-	if changes, err := o.Setup(); changes != nil || err != nil || o.Name() != OsascriptName {
+	if changes, err := o.Setup(); changes != nil || err != nil || o.Name() != OsascriptName || o.Remove() != nil {
 		t.Fatalf("setup: %v %v", changes, err)
 	}
+}
+
+func TestOsascriptChecks(t *testing.T) {
+	o := &Osascript{run: func(context.Context, string) error { return nil }}
 	if cs := o.Checks(); len(cs) != 1 || !cs[0].OK {
 		t.Fatalf("checks: %+v", cs)
 	}

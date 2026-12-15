@@ -40,6 +40,7 @@ type fakeNotifier struct {
 func (*fakeNotifier) Name() string                     { return "fake" }
 func (*fakeNotifier) Post(notify.Notification) error   { return nil }
 func (n *fakeNotifier) Setup() ([]setup.Change, error) { return n.changes, n.setupErr }
+func (*fakeNotifier) Remove() []setup.Change           { return nil }
 func (n *fakeNotifier) Checks() []setup.Check {
 	if n.err != nil {
 		return []setup.Check{{Name: noticesCheck, Detail: n.err.Error(), Fix: "fix it"}}
@@ -75,6 +76,10 @@ func newSetup(t *testing.T) *setupWorld {
 	w.env.Self = w.self
 	w.env.Backends = []backend.Backend{backendOK{}}
 	w.env.Notifier = &fakeNotifier{}
+	w.env.Paths.DataDir = filepath.Join(w.home, "data")
+	w.env.Paths.Install = filepath.Join(w.home, "data", "install.json")
+	w.env.Paths.Config = filepath.Join(w.home, ".config", "blueslip", "config.toml")
+	t.Setenv("HOME", w.home) // anything that still reads the real HOME finds the fake one
 	return w
 }
 
@@ -243,7 +248,7 @@ func TestDoctorGitNeedsTheRightLinks(t *testing.T) {
 		w := newSetup(t)
 		Install(&w.env, []string{flagYes}, strings.NewReader(""), &bytes.Buffer{})
 		gitconfig := filepath.Join(w.home, ".gitconfig")
-		mustGit(t, nil, "config", "--file", gitconfig, key, filepath.Join(w.home, ".local", "bin", link))
+		mustGit(t, "config", "--file", gitconfig, key, filepath.Join(w.home, ".local", "bin", link))
 		var out bytes.Buffer
 		if code := Doctor(&w.env, &out); code != 1 || !strings.Contains(out.String(), "FAIL git") {
 			t.Errorf("%s → %s: exit %d:\n%s", key, link, code, out.String())

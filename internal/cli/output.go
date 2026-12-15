@@ -12,6 +12,9 @@ const (
 	exitSetupProblem = 83
 )
 
+// flagYesArg answers yes to every question install and uninstall ask.
+const flagYesArg = "--yes"
+
 // outf writes a message to the owner or an agent. A failed write can only mean
 // nobody is reading, and then there's nothing useful left to do.
 func outf(w io.Writer, format string, args ...any) {

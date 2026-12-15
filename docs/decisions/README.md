@@ -69,12 +69,12 @@ How hard it is to undo, and what would break.
 | [0032](0032-request-log.md) | Every gated request is logged as a line of JSON in a local file, behind a storage interface | Accepted |
 | [0033](0033-stats-and-log.md) | stats and log read the request log and summarise it on the command line | Accepted |
 | [0034](0034-install.md) | install shows every change and asks before making it, and touches only the owner's own files | Accepted |
-| [0035](0035-agent-hook-install.md) | install offers each agent's hook on its own, through one integration interface | Accepted, not yet implemented |
-| [0036](0036-uninstall.md) | uninstall undoes what install did, and runs only from the owner's own terminal | Accepted, not yet implemented |
-| [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted, not yet implemented |
+| [0035](0035-agent-hook-install.md) | install offers each agent's hook on its own, through one integration interface | Accepted |
+| [0036](0036-uninstall.md) | uninstall undoes what install did, and runs only from the owner's own terminal | Accepted |
+| [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted |
 | [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |
 | [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
 | [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted |
 | [0041](0041-name.md) | The tool is called Blue Slip, and its vocabulary follows the name | Accepted |
-| [0042](0042-homebrew-tap.md) | Blue Slip is also offered through a Homebrew tap, with links that survive upgrades | Accepted, not yet implemented |
+| [0042](0042-homebrew-tap.md) | Blue Slip is also offered through a Homebrew tap, with links that survive upgrades | Accepted |
 | [0043](0043-storage-interface.md) | Code outside storage knows only the storage interface, including how to show the log | Accepted |

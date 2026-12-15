@@ -75,12 +75,15 @@ func TestNoneAndOpen(t *testing.T) {
 	if err != nil || n.Name() != NoneName || n.Post(Notification{}) != nil {
 		t.Fatalf("none: %v %v", n, err)
 	}
-	if changes, err := n.Setup(); changes != nil || err != nil {
+	if changes, err := n.Setup(); changes != nil || err != nil || n.Remove() != nil {
 		t.Fatalf("setup: %v %v", changes, err)
 	}
 	if cs := n.Checks(); len(cs) != 1 || !cs[0].OK {
 		t.Fatalf("checks: %+v", cs)
 	}
+}
+
+func TestOpenUnknown(t *testing.T) {
 	if _, err := Open("pigeon", Options{}); err == nil || !strings.Contains(err.Error(), "none") {
 		t.Fatalf("unknown: %v", err)
 	}

@@ -70,6 +70,9 @@ func runOsascript(ctx context.Context, script string) error {
 // Setup needs nothing: osascript comes with macOS.
 func (*Osascript) Setup() ([]setup.Change, error) { return nil, nil }
 
+// Remove has nothing to take away.
+func (*Osascript) Remove() []setup.Change { return nil }
+
 // Checks posts a test notice and waits up to 2 s for osascript.
 func (o *Osascript) Checks() []setup.Check {
 	run := o.run

@@ -246,12 +246,14 @@ func (f *fileConfig) applyDurations(c *Config, path string) error {
 // Paths are where blueslip keeps its files.
 type Paths struct {
 	Config, DataDir, Reasons, Marks, Log string
+	Install                              string // install's record of its changes, for uninstall
 }
 
 // DefaultPaths returns the platform's paths.
 func DefaultPaths() Paths {
 	p := platformPaths(home(), os.Getenv)
 	p.Reasons = filepath.Join(p.DataDir, "reasons")
+	p.Install = filepath.Join(p.DataDir, "install.json")
 	p.Marks = filepath.Join(p.DataDir, "marks")
 	return p
 }
