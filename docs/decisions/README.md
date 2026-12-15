@@ -70,3 +70,4 @@ How hard it is to undo, and what would break.
 | [0033](0033-stats-and-log.md) | stats and log read the request log and summarise it on the command line | Accepted |
 | [0034](0034-install.md) | install shows every change and asks before making it, and touches only the owner's own files | Accepted |
 | [0035](0035-agent-hook-install.md) | install offers each agent's hook on its own, through one integration interface | Accepted, not yet implemented |
+| [0036](0036-uninstall.md) | uninstall undoes what install did, and runs only from the owner's own terminal | Accepted, not yet implemented |
