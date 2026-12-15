@@ -31,6 +31,7 @@ func TestDefaults(t *testing.T) {
 		{"RealSSH", d.RealSSH, ""},
 		{"RealSSHKeygen", d.RealSSHKeygen, ""},
 		{"ReasonTTL", d.ReasonTTL, 2 * time.Minute},
+		{"ReasonTTLMax", d.ReasonTTLMax, 10 * time.Minute},
 		{"ApprovalLimit", d.ApprovalLimit, 2 * time.Minute},
 		{"EscalationWindow", d.EscalationWindow, 10 * time.Minute},
 		{"EscalationThreshold", d.EscalationThreshold, 3},
@@ -231,5 +232,20 @@ func TestHomeWithoutHOME(t *testing.T) {
 	t.Setenv("HOME", "")
 	if got := home(); got != "/" {
 		t.Errorf("home() = %q, want /", got)
+	}
+}
+
+func TestReasonTTLIsCappedByMax(t *testing.T) {
+	c, err := Load(writeFile(t, "reason_ttl = \"30m\"\n"))
+	if err != nil || c.ReasonTTL != 10*time.Minute {
+		t.Fatalf("default cap: %s, %v", c.ReasonTTL, err)
+	}
+	c, err = Load(writeFile(t, "reason_ttl = \"30m\"\nreason_ttl_max = \"1h\"\n"))
+	if err != nil || c.ReasonTTL != 30*time.Minute || c.ReasonTTLMax != time.Hour {
+		t.Fatalf("raised cap: %s %s, %v", c.ReasonTTL, c.ReasonTTLMax, err)
+	}
+	c, err = Load(writeFile(t, "reason_ttl_max = \"1m\"\n"))
+	if err != nil || c.ReasonTTL != time.Minute {
+		t.Fatalf("lowered cap: %s, %v", c.ReasonTTL, err)
 	}
 }

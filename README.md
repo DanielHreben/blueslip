@@ -38,6 +38,7 @@ fails until it has. `~/.local/bin` must come before the real `ssh` on `PATH`. Se
 mode = "log-only"          # or "enforce"
 approval_limit = "2m"      # give up waiting for an approval after this
 reason_ttl = "2m"          # how long a lodged slip lasts
+reason_ttl_max = "10m"     # no slip lasts longer, whatever --ttl says
 notifier = "app"           # BlueSlip.app, "osascript" (banners that vanish), or "none"
 
 # The key agents to guard. Without this, Bitwarden's agent at its default socket.

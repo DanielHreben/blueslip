@@ -1,6 +1,6 @@
 # 0021. A slip lasts at most 10 minutes
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

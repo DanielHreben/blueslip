@@ -76,6 +76,15 @@ func quoteArgs(args []string) string {
 	return strings.Join(quoted, "")
 }
 
+// capTTL cuts a lifetime longer than reason_ttl_max to it, saying so.
+func capTTL(env *wrap.Env, ttl time.Duration) time.Duration {
+	if limit := env.Cfg.ReasonTTLMax; ttl > limit {
+		outf(env.Stderr, "blueslip: --ttl %s is longer than reason_ttl_max; the slip lasts %s\n", ttl, limit)
+		return limit
+	}
+	return ttl
+}
+
 func usage(env *wrap.Env) int {
 	outln(env.Stderr, `usage: blueslip lodge "<why>" [--key K] [--to HOST] [--repo PATH] [--ttl D]`)
 	outln(env.Stderr, "       blueslip doctor | install | log [--last N] [--since D] [--show] | stats | hook claude-code")
@@ -177,7 +186,7 @@ func Reason(env *wrap.Env, args []string) int {
 	}
 	now := env.Now()
 	r := store.Reason{
-		ID: newID(), Created: now, Expires: now.Add(f.ttl),
+		ID: newID(), Created: now, Expires: now.Add(capTTL(env, f.ttl)),
 		Text: f.text, Key: f.key, Target: target, Folder: folder, App: app,
 	}
 	if err := env.Store.PutReason(r); err != nil {

@@ -29,6 +29,7 @@ const (
 
 const (
 	defaultReasonTTL           = 2 * time.Minute
+	defaultReasonTTLMax        = 10 * time.Minute
 	defaultApprovalLimit       = 2 * time.Minute
 	defaultEscalationWindow    = 10 * time.Minute
 	defaultEscalationThreshold = 3
@@ -49,6 +50,7 @@ type Config struct {
 	RealSSH             string // empty: the first ssh on PATH that isn't blueslip
 	RealSSHKeygen       string // empty: the first ssh-keygen on PATH that isn't blueslip
 	ReasonTTL           time.Duration
+	ReasonTTLMax        time.Duration // no slip lasts longer (decision 0021)
 	ApprovalLimit       time.Duration
 	EscalationWindow    time.Duration
 	EscalationThreshold int
@@ -72,6 +74,7 @@ func Defaults() Config {
 		KeyAgents:           []KeyAgent{{Backend: "bitwarden"}},
 		Notifier:            notify.Default,
 		ReasonTTL:           defaultReasonTTL,
+		ReasonTTLMax:        defaultReasonTTLMax,
 		ApprovalLimit:       defaultApprovalLimit,
 		EscalationWindow:    defaultEscalationWindow,
 		EscalationThreshold: defaultEscalationThreshold,
@@ -88,6 +91,7 @@ type fileConfig struct {
 	RealSSH             *string     `toml:"real_ssh"`
 	RealSSHKeygen       *string     `toml:"real_ssh_keygen"`
 	ReasonTTL           *string     `toml:"reason_ttl"`
+	ReasonTTLMax        *string     `toml:"reason_ttl_max"`
 	ApprovalLimit       *string     `toml:"approval_limit"`
 	EscalationWindow    *string     `toml:"escalation_window"`
 	EscalationThreshold *int        `toml:"escalation_threshold"`
@@ -222,6 +226,7 @@ func (f *fileConfig) applyDurations(c *Config, path string) error {
 		v   *string
 	}{
 		{"reason_ttl", &c.ReasonTTL, f.ReasonTTL},
+		{"reason_ttl_max", &c.ReasonTTLMax, f.ReasonTTLMax},
 		{"approval_limit", &c.ApprovalLimit, f.ApprovalLimit},
 		{"escalation_window", &c.EscalationWindow, f.EscalationWindow},
 	} {
@@ -234,6 +239,7 @@ func (f *fileConfig) applyDurations(c *Config, path string) error {
 		}
 		*d.dst = v
 	}
+	c.ReasonTTL = min(c.ReasonTTL, c.ReasonTTLMax)
 	return nil
 }
 

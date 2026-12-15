@@ -120,3 +120,17 @@ func TestNoVerbHint(t *testing.T) {
 		}
 	}
 }
+
+func TestReasonTTLIsCapped(t *testing.T) {
+	te := newEnv(t)
+	if code := Reason(&te.env, []string{reasonDeploy, "--ttl", "24h"}); code != 0 {
+		t.Fatalf("exit %d: %s", code, te.err)
+	}
+	r := te.match(t, te.repo, "", "")
+	if r == nil || !r.Expires.Equal(te.now.Add(10*time.Minute)) {
+		t.Fatalf("got %+v", r)
+	}
+	if !strings.Contains(te.err.String(), "--ttl 24h0m0s is longer than reason_ttl_max; the slip lasts 10m0s") {
+		t.Errorf("stderr %q", te.err)
+	}
+}
