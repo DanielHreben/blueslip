@@ -75,3 +75,4 @@ How hard it is to undo, and what would break.
 | [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |
 | [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
 | [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted, not yet implemented |
+| [0041](0041-name.md) | The tool is called Blue Slip, and its vocabulary follows the name | Accepted |
