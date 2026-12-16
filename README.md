@@ -17,7 +17,7 @@ the key agent's own prompt stays the trusted one.
 
 ## Requirements
 
-- macOS. Version 0.4 is macOS-only: the code builds elsewhere, but process lookup and notices have no other
+- macOS. Version 0.5 is macOS-only: the code builds elsewhere, but process lookup and notices have no other
   implementation yet.
 - The Bitwarden desktop app with its SSH agent turned on. It is the only key agent supported so far.
 - Go 1.27.3 or later, to install.
@@ -34,7 +34,7 @@ brew install blueslip
 Or with Go:
 
 ```bash
-go install github.com/DanielHreben/blueslip/cmd/...@v0.4.0   # blueslip and blueslip-notify
+go install github.com/DanielHreben/blueslip/cmd/...@v0.5.0   # blueslip and blueslip-notify
 ```
 
 Then:
@@ -117,7 +117,7 @@ than one key agent is guarded, the subtitle also names the agent.
 There's no fallback between notifiers: if the one the config names can't post, the request warns and `blueslip doctor`
 says why. After upgrading blueslip, run `blueslip install` again: it rebuilds the app, and doctor fails until then.
 
-## Not covered in 0.4
+## Not covered in 0.5
 
 - A `ProxyJump` leg is started by the real ssh, so it doesn't go through Blue Slip. Its prompt follows the final host's
   notice when that host is gated, and comes with none when it isn't. `doctor` warns about jump hosts.
