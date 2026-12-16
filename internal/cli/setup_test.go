@@ -429,3 +429,49 @@ func TestDoctorDefaultAgentThereButSilentFails(t *testing.T) {
 		t.Fatalf("checks %+v", cs)
 	}
 }
+
+// signingChecks are doctor's signing-key checks with the given git settings, key=value.
+func signingChecks(t *testing.T, w *setupWorld, settings ...string) []setup.Check {
+	t.Helper()
+	gc := filepath.Join(w.home, ".gitconfig")
+	for _, kv := range settings {
+		k, v, _ := strings.Cut(kv, "=")
+		mustGit(t, "config", "--file", gc, k, v)
+	}
+	return checkSigningKey(&w.env)
+}
+
+func TestDoctorSigningKeyReadable(t *testing.T) {
+	w := newSetup(t)
+	pub := filepath.Join(w.home, ".ssh", "work.pub")
+	mustWriteExecutable(t, pub, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@host\n")
+	cs := signingChecks(t, w, "gpg.format=ssh", "user.signingKey=~/.ssh/work")
+	want := filepath.Join(w.home, ".ssh", "work")
+	if len(cs) != 1 || !cs[0].OK || cs[0].Name != "signing key" || cs[0].Detail != want {
+		t.Fatalf("checks %+v", cs)
+	}
+}
+
+func TestDoctorSigningKeyUnreadableWarns(t *testing.T) {
+	w := newSetup(t)
+	cs := signingChecks(t, w, "gpg.format=ssh", "user.signingKey=/nonexistent/id_ecdsa.pub")
+	if len(cs) != 1 || cs[0].OK || !cs[0].WarnOnly || cs[0].Detail != "can't read /nonexistent/id_ecdsa.pub" ||
+		!strings.Contains(cs[0].Fix, "copy the public key into ~/.ssh") ||
+		!strings.Contains(cs[0].Fix, "access other apps' data") {
+		t.Fatalf("checks %+v", cs)
+	}
+}
+
+func TestDoctorSigningKeyNotChecked(t *testing.T) {
+	cases := map[string][]string{
+		"openpgp":     {"gpg.format=openpgp", "user.signingKey=/nonexistent.pub"},
+		"literal key": {"gpg.format=ssh", "user.signingKey=key::ssh-ed25519 AAAA"},
+		"unset":       {"gpg.format=ssh"},
+		"no format":   {"user.signingKey=/nonexistent.pub"},
+	}
+	for name, settings := range cases {
+		if cs := signingChecks(t, newSetup(t), settings...); len(cs) != 0 {
+			t.Errorf("%s: checks %+v", name, cs)
+		}
+	}
+}

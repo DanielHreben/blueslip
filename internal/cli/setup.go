@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	probeTimeout  = 2 * time.Second
-	checkKeyAgent = "key agent"
+	probeTimeout        = 2 * time.Second
+	checkKeyAgent       = "key agent"
+	checkSigningKeyName = "signing key"
 	// sharedDirMode is for ~/.local/bin and ~/Applications, which other programs and the Dock must traverse.
 	sharedDirMode  = 0o755
 	anyExecuteBits = 0o111
@@ -123,6 +124,7 @@ func checks(env *wrap.Env) []setup.Check {
 	realBins := checkRealBinaries(env)
 	cs = append(cs, realBins.check)
 	cs = append(cs, checkBackends(env)...)
+	cs = append(cs, checkSigningKey(env)...)
 	cs = append(cs, checkStore(env)...)
 	cs = append(cs, env.Notifier.Checks()...)
 	for _, agent := range integration.All(integrationOptions(env)) {
@@ -237,6 +239,31 @@ func checkBackends(env *wrap.Env) []setup.Check {
 		})
 	}
 	return cs
+}
+
+// checkSigningKey checks that the public key file git signs with can be read, so a
+// signing request names its key. A Secretive key's file lives in its app's container,
+// which macOS may keep other apps out of (decision 0044). Only SSH signing with a key
+// file is checked.
+func checkSigningKey(env *wrap.Env) []setup.Check {
+	format, _ := gitGlobal(env, "--get", "gpg.format")   //nolint:errcheck // unset is ""
+	key, _ := gitGlobal(env, "--get", "user.signingKey") //nolint:errcheck // unset is ""
+	if format != "ssh" || key == "" || strings.HasPrefix(key, "key::") {
+		return nil
+	}
+	if rest, ok := strings.CutPrefix(key, "~/"); ok {
+		key = filepath.Join(homeOf(env), rest)
+	}
+	for _, f := range []string{key, key + ".pub"} {
+		if _, ok := backend.FromFile(f); ok {
+			return []setup.Check{{Name: checkSigningKeyName, OK: true, Detail: key}}
+		}
+	}
+	return []setup.Check{{
+		Name: checkSigningKeyName, WarnOnly: true, Detail: "can't read " + key,
+		Fix: "copy the public key into ~/.ssh and point user.signingKey there, " +
+			"or let the app that runs git access other apps' data (see the README)",
+	}}
 }
 
 // checkBackend checks that one key agent answers, and lists its keys.
