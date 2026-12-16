@@ -10,8 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/config"
 	"github.com/DanielHreben/blueslip/internal/gate"
@@ -111,23 +109,19 @@ func faultExit(env *Env, err error) int {
 	return exitSetup
 }
 
-// pubKey is a key's name (its comment, else its file name) and fingerprint.
-type pubKey struct{ name, fingerprint string }
-
-// keyFromPub reads a public key file. The bool is false if the file isn't a public key.
-func keyFromPub(path string) (pubKey, bool) {
-	b, err := os.ReadFile(path) //nolint:gosec // G304: reading the key file the caller names is the point
-	if err != nil {
-		return pubKey{}, false
+// nameKey names the key a request will use from its public key files: through the
+// guarded agent's back-end when there is one (decision 0046), else from the first
+// readable file. It's false when neither can name it.
+func nameKey(agent backend.Backend, files []string) (backend.Key, bool) {
+	if agent != nil {
+		return agent.KeyName(context.Background(), files)
 	}
-	pub, comment, _, _, err := ssh.ParseAuthorizedKey(b)
-	if err != nil {
-		return pubKey{}, false
+	for _, f := range files {
+		if k, ok := backend.FromFile(f); ok {
+			return k, true
+		}
 	}
-	if comment == "" {
-		comment = strings.TrimSuffix(filepath.Base(path), ".pub")
-	}
-	return pubKey{name: comment, fingerprint: ssh.FingerprintSHA256(pub)}, true
+	return backend.Key{}, false
 }
 
 // gitTop is the repo's top level for dir, or dir itself.

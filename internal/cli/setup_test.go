@@ -22,6 +22,10 @@ type backendOK struct{ err error }
 func (backendOK) Name() string     { return "fake" }
 func (backendOK) Socket() string   { return "/fake.sock" }
 func (backendOK) Owns(string) bool { return false }
+func (backendOK) KeyName(context.Context, []string) (backend.Key, bool) {
+	return backend.Key{}, false
+}
+
 func (b backendOK) Health(context.Context) ([]string, error) {
 	if b.err != nil {
 		return nil, b.err

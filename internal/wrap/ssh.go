@@ -208,8 +208,8 @@ func (r *request) resolveFacts(realPath string, args []string) {
 		if !strings.HasSuffix(idf, ".pub") {
 			idf += ".pub"
 		}
-		key, _ := keyFromPub(idf)
-		r.key, r.fp = key.name, key.fingerprint
+		key, _ := nameKey(r.agent, []string{idf}) // ssh has no name when nothing can name the key
+		r.key, r.fp = key.Name, key.Fingerprint
 	}
 	if cp := conf["controlpath"]; r.facts.Gated && cp != "" && cp != noneValue {
 		r.facts.Reused = controlCheck(&r.env, realPath, expandHome(cp), args)

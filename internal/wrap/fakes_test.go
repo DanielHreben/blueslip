@@ -19,12 +19,26 @@ import (
 	"github.com/DanielHreben/blueslip/internal/store"
 )
 
-type fakeBackend struct{ socket string }
+// fakeBackend is a guarded agent at socket. It names keys from their files, as a
+// standard back-end does, unless keyName is set.
+type fakeBackend struct{ socket, keyName string }
 
 func (fakeBackend) Name() string                             { return "fake" }
 func (b fakeBackend) Socket() string                         { return b.socket }
 func (b fakeBackend) Owns(s string) bool                     { return s != "" && s == b.socket }
 func (fakeBackend) Health(context.Context) ([]string, error) { return nil, nil }
+
+func (b fakeBackend) KeyName(_ context.Context, files []string) (backend.Key, bool) {
+	if b.keyName != "" {
+		return backend.Key{Name: b.keyName}, true
+	}
+	for _, f := range files {
+		if k, ok := backend.FromFile(f); ok {
+			return k, true
+		}
+	}
+	return backend.Key{}, false
+}
 
 type fakeNotifier struct {
 	mu    sync.Mutex

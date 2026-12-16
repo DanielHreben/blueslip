@@ -17,6 +17,10 @@ type Backend interface {
 	Owns(socket string) bool
 	// Health lists the agent's key names, or fails if it doesn't answer.
 	Health(ctx context.Context) ([]string, error)
+	// KeyName names the key a request will use, given its public key files in the
+	// order to try them (decision 0046). It's false when the back-end can't name it,
+	// and the caller falls back on its own rule.
+	KeyName(ctx context.Context, files []string) (Key, bool)
 }
 
 // Kind is a kind of key agent that can be listed in the config.

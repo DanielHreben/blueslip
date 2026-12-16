@@ -39,6 +39,10 @@ func (s standard) Health(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
+// KeyName is the first readable file's key. A standard back-end never asks its agent,
+// which for some agents raises a prompt while locked (decision 0046).
+func (standard) KeyName(_ context.Context, files []string) (Key, bool) { return firstFile(files) }
+
 func (s standard) list(ctx context.Context) ([]*agent.Key, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc

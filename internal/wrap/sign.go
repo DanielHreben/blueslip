@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/runner"
 )
 
@@ -17,16 +18,13 @@ func argAfter(args []string, flag string) string {
 	return ""
 }
 
-// signingKey finds the key named by ssh-keygen's -f.
-func signingKey(keyFile string) pubKey {
-	key, ok := keyFromPub(keyFile)
-	if !ok {
-		key, ok = keyFromPub(keyFile + ".pub")
+// signingKey names the key given by ssh-keygen's -f, as -f or -f.pub; when nothing
+// can name it, it's the file name.
+func signingKey(agent backend.Backend, keyFile string) backend.Key {
+	if key, ok := nameKey(agent, []string{keyFile, keyFile + ".pub"}); ok {
+		return key
 	}
-	if !ok {
-		key = pubKey{name: strings.TrimSuffix(filepath.Base(keyFile), ".pub")}
-	}
-	return key
+	return backend.Key{Name: strings.TrimSuffix(filepath.Base(keyFile), ".pub")}
 }
 
 // describeSigning fills in what the signing request is about: the command,
@@ -43,11 +41,11 @@ func (r *request) describeSigning(args []string) {
 	// first whenever it holds that key, even if a private key file is there
 	// too. So any -f signs through the agent when SSH_AUTH_SOCK is ours.
 	keyFile := argAfter(args, "-f")
-	key := signingKey(keyFile)
-	r.key, r.fp = key.name, key.fingerprint
 	if keyFile != "" {
 		r.agent = r.env.guardedAgent(r.env.Getenv("SSH_AUTH_SOCK"))
 	}
+	key := signingKey(r.agent, keyFile)
+	r.key, r.fp = key.Name, key.Fingerprint
 	r.facts.Gated = r.agent != nil
 	if r.facts.Gated {
 		r.matchReason(r.target)

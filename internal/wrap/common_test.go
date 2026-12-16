@@ -93,20 +93,21 @@ func TestRealBinarySkipsWhatIsNotAProgram(t *testing.T) {
 	}
 }
 
-func TestKeyFromPubRejectsOtherFiles(t *testing.T) {
-	h := newHarness(t, config.Enforce, "exit 0")
-	if _, ok := keyFromPub(h.keyFile); ok {
-		t.Fatal("a private key file was read as a public key")
+func TestNameKeyAsksTheGuardedAgent(t *testing.T) {
+	got, ok := nameKey(fakeBackend{keyName: "from-agent"}, []string{"/nonexistent.pub"})
+	if !ok || got.Name != "from-agent" {
+		t.Fatalf("got %+v, %v", got, ok)
 	}
 }
 
-func TestKeyWithoutCommentIsNamedByFile(t *testing.T) {
+func TestNameKeyWithoutAgentReadsTheFiles(t *testing.T) {
 	h := newHarness(t, config.Enforce, "exit 0")
-	line := strings.Fields(string(readFile(t, h.pubFile)))
-	p := filepath.Join(h.dir, "deploy.pub")
-	writeFile(t, p, []byte(line[0]+" "+line[1]+"\n"), permFile)
-	if key, ok := keyFromPub(p); !ok || key.name != "deploy" || key.fingerprint == "" {
-		t.Fatalf("key %+v, %v", key, ok)
+	if _, ok := nameKey(nil, []string{h.keyFile}); ok {
+		t.Fatal("a private key file was read as a public key")
+	}
+	got, ok := nameKey(nil, []string{h.keyFile, h.pubFile})
+	if !ok || got.Fingerprint == "" {
+		t.Fatalf("got %+v, %v", got, ok)
 	}
 }
 
