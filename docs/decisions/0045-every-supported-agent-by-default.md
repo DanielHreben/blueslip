@@ -1,6 +1,6 @@
 # 0045. With no list of key agents, every supported agent is guarded at its default socket
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context

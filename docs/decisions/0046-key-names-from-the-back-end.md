@@ -1,6 +1,6 @@
 # 0046. A key's name comes from its back-end, which reads the public key file first
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context

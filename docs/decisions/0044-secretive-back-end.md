@@ -1,6 +1,6 @@
 # 0044. Blue Slip has a back-end for Secretive
 
-- Status: Accepted, not yet implemented
+- Status: Accepted
 - Date: 2026-12-16
 
 ## Context

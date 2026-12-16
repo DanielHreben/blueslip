@@ -3,7 +3,7 @@
 Named for the NSW blue slip: no slip, no rego. Here: no slip, no key.
 
 Blue Slip (`blueslip`) wraps `ssh` and git's SSH commit signing for people who run AI coding agents with an SSH key
-agent that asks for approval on every use (Bitwarden's SSH agent today). Before a request reaches the key agent,
+agent that asks for approval on every use (Bitwarden's SSH agent, or Secretive). Before a request reaches the key agent,
 Blue Slip:
 
 1. checks that the agent lodged a slip first, saying why (`blueslip lodge "push the spec"`);
@@ -19,7 +19,8 @@ the key agent's own prompt stays the trusted one.
 
 - macOS. Version 0.5 is macOS-only: the code builds elsewhere, but process lookup and notices have no other
   implementation yet.
-- The Bitwarden desktop app with its SSH agent turned on. It is the only key agent supported so far.
+- A supported key agent: the Bitwarden desktop app with its SSH agent turned on, or
+  [Secretive](https://github.com/maxgoedjen/secretive) (see [Secretive](#secretive)).
 - Go 1.27.3 or later, to install.
 
 ## Install
@@ -58,12 +59,16 @@ reason_ttl = "2m"          # how long a lodged slip lasts
 reason_ttl_max = "10m"     # no slip lasts longer, whatever --ttl says
 notifier = "app"           # BlueSlip.app, "osascript" (banners that vanish), or "none"
 
-# The key agents to guard. Without this, Bitwarden's agent at its default socket.
+# The key agents to guard. Without a list, every supported agent at its default socket:
+# Bitwarden's and Secretive's. A list guards only the agents it names.
 # A table comes after every top-level setting: the keys that follow it belong to it.
 [[key_agent]]
-backend = "bitwarden"
+backend = "bitwarden"          # or "secretive"
 # socket = "~/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock"
 ```
+
+Without a list, `blueslip doctor` shows an agent that isn't running as not found, and fails only when no agent
+answers. With a list, every agent on it must answer.
 
 **Modes.** `log-only` (the default) refuses nothing: requests without a slip are logged as `would-refuse`, and setup
 problems only print a warning. `enforce` refuses requests without a slip before the key agent is asked, and refuses
@@ -118,12 +123,45 @@ than one key agent is guarded, the subtitle also names the agent.
 There's no fallback between notifiers: if the one the config names can't post, the request warns and `blueslip doctor`
 says why. After upgrading blueslip, run `blueslip install` again: it rebuilds the app, and doctor fails until then.
 
+## Secretive
+
+Secretive keeps keys in the Mac's Secure Enclave and speaks the same agent protocol as Bitwarden, so Blue Slip guards
+it the same way. Naming its keys takes more care:
+
+- A key's Name, as Secretive shows it, never leaves Secretive. The comment in its public key is the Key Attribution,
+  which is often the same for every key (`you@your-mac`).
+- Its public key files sit in its app folder, `~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/`, which
+  macOS may not let your terminal or your coding agent read.
+
+So, unless you take one of the steps below, a notice may show only "a Secretive key", and
+`blueslip lodge --key` can't pick the key out. When the agent holds only one key, Blue Slip shows its attribution.
+
+**Option 1: copy each public key into `~/.ssh`**, named after the key, and point `IdentityFile` or
+`user.signingKey` there. Blue Slip then shows the file's name. To get the key, use Secretive's "Copy public key", or:
+
+```bash
+SSH_AUTH_SOCK=~/Library/Containers/com.maxgoedjen.Secretive.SecretAgent/Data/socket.ssh ssh-add -L
+```
+
+The downsides: each new key needs its own copy, and renaming a key in Secretive means renaming its copy. Public keys
+aren't secret, so the copy itself costs nothing.
+
+**Option 2: let the app read Secretive's folder.** When macOS asks whether an app may "access data from other apps",
+allow it for the app that runs `ssh` and `git` (your terminal, or your coding agent's app). The downsides: the
+permission covers every app's data, not just Secretive's, which is a lot to give a coding agent; it is granted per app;
+and Blue Slip still shows the attribution rather than the Name, unless you set each key's attribution to its name.
+
+`blueslip doctor` warns when it can't read the public key file in `user.signingKey`, and names both options.
+
+A Secretive key without "Require authentication" signs without asking. For such a key, the slip and Blue Slip's notice
+are the only check.
+
 ## Not covered in 0.5
 
 - A `ProxyJump` leg is started by the real ssh, so it doesn't go through Blue Slip. Its prompt follows the final host's
   notice when that host is gated, and comes with none when it isn't. `doctor` warns about jump hosts.
 - Programs that call `/usr/bin/ssh` or the agent socket directly.
-- Linux, Secretive, notices for remote devboxes.
+- Linux, notices for remote devboxes.
 
 ## Development
 

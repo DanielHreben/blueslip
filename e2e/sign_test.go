@@ -21,8 +21,14 @@ type world struct {
 }
 
 // setup builds the binary, links it as blueslip-sign, and writes a config for
-// the test agent in a fresh HOME.
+// the test agent, as Bitwarden's, in a fresh HOME.
 func setup(t *testing.T, mode testagent.Mode, conf string) *world {
+	t.Helper()
+	return setupAs(t, mode, conf, "bitwarden")
+}
+
+// setupAs is setup with the test agent listed as the given back-end.
+func setupAs(t *testing.T, mode testagent.Mode, conf, backendName string) *world {
 	t.Helper()
 	w := &world{home: t.TempDir()}
 	home, err := filepath.EvalSymlinks(w.home)
@@ -49,7 +55,7 @@ func setup(t *testing.T, mode testagent.Mode, conf string) *world {
 	mustMkdirAll(t, cfgDir)
 	base := fmt.Sprintf("real_ssh_keygen = %q\nterminal_apps = []\nagent_apps = []\nnotifier = \"none\"\n", kg)
 	// The key agent's table comes last: every key after a table header belongs to the table.
-	agentTable := fmt.Sprintf("[[key_agent]]\nbackend = \"bitwarden\"\nsocket = %q\n", w.agent.Socket)
+	agentTable := fmt.Sprintf("[[key_agent]]\nbackend = %q\nsocket = %q\n", backendName, w.agent.Socket)
 	mustWriteFile(t, filepath.Join(cfgDir, "config.toml"), []byte(base+conf+agentTable))
 	return w
 }
@@ -78,9 +84,15 @@ type signResult struct {
 
 func (w *world) sign(t *testing.T) signResult {
 	t.Helper()
+	return w.signWith(t, w.agent.PubFile)
+}
+
+// signWith runs blueslip-sign as git does, with keyFile as -f.
+func (w *world) signWith(t *testing.T, keyFile string) signResult {
+	t.Helper()
 	//nolint:gosec // runs the binary this test built, in its own temp HOME
 	cmd := exec.CommandContext(
-		t.Context(), filepath.Join(w.bin, "blueslip-sign"), "-Y", "sign", "-n", "git", "-f", w.agent.PubFile, w.msg,
+		t.Context(), filepath.Join(w.bin, "blueslip-sign"), "-Y", "sign", "-n", "git", "-f", keyFile, w.msg,
 	)
 	cmd.Dir, cmd.Env = w.repo, w.env()
 	var errb bytes.Buffer

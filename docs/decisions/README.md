@@ -78,6 +78,6 @@ How hard it is to undo, and what would break.
 | [0041](0041-name.md) | The tool is called Blue Slip, and its vocabulary follows the name | Accepted |
 | [0042](0042-homebrew-tap.md) | Blue Slip is also offered through a Homebrew tap, with links that survive upgrades | Accepted |
 | [0043](0043-storage-interface.md) | Code outside storage knows only the storage interface, including how to show the log | Accepted |
-| [0044](0044-secretive-back-end.md) | Blue Slip has a back-end for Secretive | Accepted, not yet implemented |
-| [0045](0045-every-supported-agent-by-default.md) | With no list of key agents, every supported agent is guarded at its default socket | Accepted, not yet implemented |
-| [0046](0046-key-names-from-the-back-end.md) | A key's name comes from its back-end, which reads the public key file first | Accepted, not yet implemented |
+| [0044](0044-secretive-back-end.md) | Blue Slip has a back-end for Secretive | Accepted |
+| [0045](0045-every-supported-agent-by-default.md) | With no list of key agents, every supported agent is guarded at its default socket | Accepted |
+| [0046](0046-key-names-from-the-back-end.md) | A key's name comes from its back-end, which reads the public key file first | Accepted |
