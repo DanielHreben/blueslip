@@ -1,6 +1,6 @@
 # 0030. A key's name comes from its public key file, and the key agent is never asked
 
-- Status: Accepted
+- Status: Superseded by 0046
 - Date: 2026-12-12
 
 ## Context

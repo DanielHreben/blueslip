@@ -1,6 +1,6 @@
 # 0040. Several key agents can be guarded at once, each listed with its back-end and socket
 
-- Status: Accepted
+- Status: Superseded by 0045
 - Date: 2026-12-15
 
 ## Context

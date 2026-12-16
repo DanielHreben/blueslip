@@ -64,7 +64,7 @@ How hard it is to undo, and what would break.
 | [0027](0027-notifier-app.md) | Notices come from a small app built on the owner's Mac | Accepted |
 | [0028](0028-stale-notifier-app.md) | doctor checks that the notifier app matches blueslip's version | Accepted |
 | [0029](0029-notice-content.md) | A notice shows the key and where it goes, who asks from where, and why | Accepted |
-| [0030](0030-key-names.md) | A key's name comes from its public key file, and the key agent is never asked | Accepted |
+| [0030](0030-key-names.md) | A key's name comes from its public key file, and the key agent is never asked | Superseded by 0046 |
 | [0031](0031-notifier-interface.md) | Each notifier is a complete implementation of one interface, with no fallback between them | Accepted |
 | [0032](0032-request-log.md) | Every gated request is logged as a line of JSON in a local file, behind a storage interface | Accepted |
 | [0033](0033-stats-and-log.md) | stats and log read the request log and summarise it on the command line | Accepted |
@@ -74,7 +74,10 @@ How hard it is to undo, and what would break.
 | [0037](0037-safe-checked-edits.md) | Changes to other tools' files are checked before they're written, and written safely | Accepted |
 | [0038](0038-doctor.md) | doctor checks everything Blue Slip depends on, and says how to fix each problem | Accepted |
 | [0039](0039-config.md) | Settings live in one optional TOML file; a broken file fails closed | Accepted |
-| [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Accepted |
+| [0040](0040-several-key-agents.md) | Several key agents can be guarded at once, each listed with its back-end and socket | Superseded by 0045 |
 | [0041](0041-name.md) | The tool is called Blue Slip, and its vocabulary follows the name | Accepted |
 | [0042](0042-homebrew-tap.md) | Blue Slip is also offered through a Homebrew tap, with links that survive upgrades | Accepted |
 | [0043](0043-storage-interface.md) | Code outside storage knows only the storage interface, including how to show the log | Accepted |
+| [0044](0044-secretive-back-end.md) | Blue Slip has a back-end for Secretive | Accepted, not yet implemented |
+| [0045](0045-every-supported-agent-by-default.md) | With no list of key agents, every supported agent is guarded at its default socket | Accepted, not yet implemented |
+| [0046](0046-key-names-from-the-back-end.md) | A key's name comes from its back-end, which reads the public key file first | Accepted, not yet implemented |
