@@ -12,15 +12,30 @@ import (
 	"testing"
 
 	"github.com/DanielHreben/blueslip/internal/backend"
+	"github.com/DanielHreben/blueslip/internal/config"
 	"github.com/DanielHreben/blueslip/internal/notify"
 	"github.com/DanielHreben/blueslip/internal/setup"
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
-type backendOK struct{ err error }
+// backendOK is a key agent that answers with one key, or fails with err. Its socket is
+// sock, or /fake.sock.
+type backendOK struct {
+	err  error
+	sock string
+}
 
-func (backendOK) Name() string     { return "fake" }
-func (backendOK) Socket() string   { return "/fake.sock" }
+// fakeName names the test's fake back-end and notifier.
+const fakeName = "fake"
+
+func (backendOK) Name() string { return fakeName }
+
+func (b backendOK) Socket() string {
+	if b.sock == "" {
+		return "/fake.sock"
+	}
+	return b.sock
+}
 func (backendOK) Owns(string) bool { return false }
 func (backendOK) KeyName(context.Context, []string) (backend.Key, bool) {
 	return backend.Key{}, false
@@ -43,7 +58,7 @@ type fakeNotifier struct {
 	changes  []setup.Change
 }
 
-func (*fakeNotifier) Name() string                     { return "fake" }
+func (*fakeNotifier) Name() string                     { return fakeName }
 func (*fakeNotifier) Post(notify.Notification) error   { return nil }
 func (n *fakeNotifier) Setup() ([]setup.Change, error) { return n.changes, n.setupErr }
 func (*fakeNotifier) Remove() []setup.Change           { return nil }
@@ -81,6 +96,7 @@ func newSetup(t *testing.T) *setupWorld {
 	w.env.Getenv = func(k string) string { return vars[k] }
 	w.env.Self = w.self
 	w.env.Backends = []backend.Backend{backendOK{}}
+	w.env.Cfg.KeyAgents = []config.KeyAgent{{Backend: fakeName}} // a listed agent; no-list doctor has its own tests
 	w.env.Notifier = &fakeNotifier{}
 	w.env.Paths.DataDir = filepath.Join(w.home, "data")
 	w.env.Paths.Install = filepath.Join(w.home, "data", "install.json")
@@ -305,8 +321,8 @@ func TestFirstErr(t *testing.T) {
 // one too, but then fails, so it can't be trusted.
 func (w *setupWorld) withJumpHost(t *testing.T) {
 	t.Helper()
-	config := "Host jumpy plain *.wild !neg\n  ProxyJump bastion\n\nhost broken\nHost\n"
-	if err := os.WriteFile(filepath.Join(w.home, ".ssh", "config"), []byte(config), 0o600); err != nil {
+	sshConfig := "Host jumpy plain *.wild !neg\n  ProxyJump bastion\n\nhost broken\nHost\n"
+	if err := os.WriteFile(filepath.Join(w.home, ".ssh", "config"), []byte(sshConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	mustWriteExecutable(t, filepath.Join(w.realDir, "ssh"), `#!/bin/sh
@@ -368,5 +384,48 @@ func TestGitGlobalIgnoresTheProcessGitConfig(t *testing.T) {
 	w.setenv(envGitConfig, "")
 	if got := gitSetting(&w.env, keySSHCommand); got != sshVerbose {
 		t.Errorf("got %q", got)
+	}
+}
+
+// keyAgentChecks are doctor's key-agent checks with no list in the config, for agents
+// at socks: an existing file stands for a socket that's there.
+func keyAgentChecks(t *testing.T, agents ...backendOK) []setup.Check {
+	t.Helper()
+	w := newSetup(t)
+	w.env.Cfg.KeyAgents = nil
+	w.env.Backends = nil
+	for _, a := range agents {
+		w.env.Backends = append(w.env.Backends, a)
+	}
+	return checkBackends(&w.env)
+}
+
+func TestDoctorDefaultAgentNotFound(t *testing.T) {
+	there := filepath.Join(realTempDir(t), "there.sock")
+	mustWriteExecutable(t, there, "")
+	missing := filepath.Join(realTempDir(t), "missing.sock")
+	cs := keyAgentChecks(t, backendOK{sock: missing}, backendOK{sock: there})
+	if len(cs) != 2 || !cs[0].OK || !strings.Contains(cs[0].Detail, "not found at "+missing) ||
+		!cs[1].OK || !strings.Contains(cs[1].Detail, "answers") {
+		t.Fatalf("checks %+v", cs)
+	}
+}
+
+func TestDoctorFailsWhenNoAgentAnswers(t *testing.T) {
+	missing := filepath.Join(realTempDir(t), "missing.sock")
+	cs := keyAgentChecks(t, backendOK{sock: missing})
+	last := cs[len(cs)-1]
+	if len(cs) != 2 || last.OK || last.WarnOnly || last.Detail != "no key agent answers" ||
+		!strings.Contains(last.Fix, "[[key_agent]]") {
+		t.Fatalf("checks %+v", cs)
+	}
+}
+
+func TestDoctorDefaultAgentThereButSilentFails(t *testing.T) {
+	there := filepath.Join(realTempDir(t), "there.sock")
+	mustWriteExecutable(t, there, "")
+	cs := keyAgentChecks(t, backendOK{sock: there, err: errors.New("no answer")})
+	if len(cs) != 2 || cs[0].OK || cs[1].OK {
+		t.Fatalf("checks %+v", cs)
 	}
 }

@@ -168,3 +168,23 @@ func TestOpenErrors(t *testing.T) {
 		t.Errorf("explicit socket: %v %v", b, err)
 	}
 }
+
+func TestOpenDefaults(t *testing.T) {
+	withDefault := Kind{
+		Name:          "here",
+		DefaultSocket: func(home string) (string, error) { return home + "/here.sock", nil },
+		New:           func(s string) Backend { return Standard("here", s) },
+	}
+	noDefault := Kind{
+		Name:          "elsewhere",
+		DefaultSocket: func(string) (string, error) { return "", errors.New("no default here") },
+		New:           func(s string) Backend { return Standard("elsewhere", s) },
+	}
+	got := defaultsOf([]Kind{noDefault, withDefault}, "/home/me")
+	if len(got) != 1 || got[0].Name() != "here" || got[0].Socket() != "/home/me/here.sock" {
+		t.Fatalf("got %v", got)
+	}
+	if n := len(OpenDefaults("/home/me")); n > len(Kinds()) {
+		t.Errorf("%d defaults for %d kinds", n, len(Kinds()))
+	}
+}

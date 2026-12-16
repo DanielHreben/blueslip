@@ -40,6 +40,34 @@ func TestOpenBackends(t *testing.T) {
 	}
 }
 
+func TestNoListGuardsEveryKindAtItsDefault(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	got, err := openBackends(nil)
+	want := backend.OpenDefaults("/home/me")
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("got %v, %v; want %v", got, err, want)
+	}
+	for i := range want {
+		if got[i].Name() != want[i].Name() || got[i].Socket() != want[i].Socket() {
+			t.Errorf("agent %d: %s at %s", i, got[i].Name(), got[i].Socket())
+		}
+	}
+}
+
+func TestListedAgentsOnly(t *testing.T) {
+	t.Setenv("HOME", "/home/me")
+	got, err := openBackends([]config.KeyAgent{{Backend: "secretive", Socket: sockA}})
+	if err != nil || len(got) != 1 || got[0].Name() != "secretive" {
+		t.Fatalf("got %v, %v", got, err)
+	}
+	env := Env{Backends: got}
+	for _, b := range backend.OpenDefaults("/home/me") {
+		if b.Name() == bitwardenName && env.guardedAgent(b.Socket()) != nil {
+			t.Error("bitwarden's default socket is guarded though the list names only secretive")
+		}
+	}
+}
+
 func TestGuardedAgentAndLabel(t *testing.T) {
 	first := namedBackend{fakeBackend{socket: sockA}, bitwardenName}
 	second := namedBackend{fakeBackend{socket: sockB}, "secondkind"}

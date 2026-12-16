@@ -71,7 +71,7 @@ func home() string {
 func Defaults() Config {
 	return Config{
 		Mode:                LogOnly,
-		KeyAgents:           []KeyAgent{{Backend: "bitwarden"}},
+		KeyAgents:           nil, // no list: every supported agent at its default socket (decision 0045)
 		Notifier:            notify.Default,
 		ReasonTTL:           defaultReasonTTL,
 		ReasonTTLMax:        defaultReasonTTLMax,

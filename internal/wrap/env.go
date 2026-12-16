@@ -132,10 +132,14 @@ func (e *Env) locate(executable, getwd func() (string, error)) []error {
 }
 
 // openBackends opens the configured key agents, returning the ones it could open.
+// With no list, it's every supported agent at its default socket (decision 0045).
 func openBackends(agents []config.KeyAgent) ([]backend.Backend, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("can't find the home folder: %w", err)
+	}
+	if agents == nil {
+		return backend.OpenDefaults(home), nil
 	}
 	var (
 		out  []backend.Backend

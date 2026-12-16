@@ -26,8 +26,7 @@ func TestDefaults(t *testing.T) {
 		got, want any
 	}{
 		{"Mode", d.Mode, LogOnly},
-		{"KeyAgents", len(d.KeyAgents), 1},
-		{"KeyAgents[0]", d.KeyAgents[0], KeyAgent{Backend: bitwardenName}},
+		{"KeyAgents (no list: every supported agent)", d.KeyAgents == nil, true},
 		{"RealSSH", d.RealSSH, ""},
 		{"RealSSHKeygen", d.RealSSHKeygen, ""},
 		{"ReasonTTL", d.ReasonTTL, 2 * time.Minute},
@@ -64,7 +63,7 @@ func TestLoadOverlay(t *testing.T) {
 	want := Defaults()
 	want.Mode, want.ApprovalLimit = Enforce, 30*time.Second
 	if c.Mode != want.Mode || c.ApprovalLimit != want.ApprovalLimit || c.ReasonTTL != want.ReasonTTL ||
-		len(c.KeyAgents) != 1 || len(c.AgentApps) != len(want.AgentApps) {
+		c.KeyAgents != nil || len(c.AgentApps) != len(want.AgentApps) {
 		t.Errorf("got %+v", c)
 	}
 }

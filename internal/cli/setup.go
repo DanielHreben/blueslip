@@ -2,21 +2,25 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/DanielHreben/blueslip/internal/backend"
 	"github.com/DanielHreben/blueslip/internal/integration"
 	"github.com/DanielHreben/blueslip/internal/setup"
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
 const (
-	probeTimeout = 2 * time.Second
+	probeTimeout  = 2 * time.Second
+	checkKeyAgent = "key agent"
 	// sharedDirMode is for ~/.local/bin and ~/Applications, which other programs and the Dock must traverse.
 	sharedDirMode  = 0o755
 	anyExecuteBits = 0o111
@@ -212,25 +216,45 @@ func checkRealBinaries(env *wrap.Env) realBinaries {
 
 // checkBackends checks that each guarded key agent answers.
 func checkBackends(env *wrap.Env) []setup.Check {
-	cs := make([]setup.Check, 0, len(env.Backends))
+	unlisted := env.Cfg.KeyAgents == nil // every supported agent is guarded (decision 0045)
+	cs := make([]setup.Check, 0, len(env.Backends)+1)
+	answered := false
 	for _, b := range env.Backends {
-		ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
-		keys, err := b.Health(ctx)
-		cancel()
-		if err != nil {
+		if _, err := os.Lstat(b.Socket()); unlisted && errors.Is(err, fs.ErrNotExist) {
 			cs = append(cs, setup.Check{
-				Name:   "key agent",
-				Detail: fmt.Sprintf("%s: %v", b.Name(), err),
-				Fix:    "start the key agent and unlock it, or fix its socket in the config's [[key_agent]]",
+				Name: checkKeyAgent, OK: true, Detail: fmt.Sprintf("%s: not found at %s", b.Name(), b.Socket()),
 			})
 			continue
 		}
+		c := checkBackend(b)
+		answered = answered || c.OK
+		cs = append(cs, c)
+	}
+	if unlisted && !answered {
 		cs = append(cs, setup.Check{
-			Name: "key agent", OK: true,
-			Detail: fmt.Sprintf("%s at %s answers, %d keys (%s)", b.Name(), b.Socket(), len(keys), strings.Join(keys, ", ")),
+			Name: checkKeyAgent, Detail: "no key agent answers",
+			Fix: "start Bitwarden's or Secretive's SSH agent, or list yours in the config's [[key_agent]]",
 		})
 	}
 	return cs
+}
+
+// checkBackend checks that one key agent answers, and lists its keys.
+func checkBackend(b backend.Backend) setup.Check {
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	keys, err := b.Health(ctx)
+	if err != nil {
+		return setup.Check{
+			Name:   checkKeyAgent,
+			Detail: fmt.Sprintf("%s: %v", b.Name(), err),
+			Fix:    "start the key agent and unlock it, or fix its socket in the config's [[key_agent]]",
+		}
+	}
+	return setup.Check{
+		Name: checkKeyAgent, OK: true,
+		Detail: fmt.Sprintf("%s at %s answers, %d keys (%s)", b.Name(), b.Socket(), len(keys), strings.Join(keys, ", ")),
+	}
 }
 
 // checkStore is the store's own checks, or why there's no store.

@@ -78,3 +78,18 @@ func openKind(kinds []Kind, name, socket, home string) (Backend, error) {
 	}
 	return k.New(socket), nil
 }
+
+// OpenDefaults returns a back-end for every kind at its default socket, leaving out
+// kinds with no default on this platform: what's guarded when the config lists no
+// key agents (decision 0045).
+func OpenDefaults(home string) []Backend { return defaultsOf(Kinds(), home) }
+
+func defaultsOf(kinds []Kind, home string) []Backend {
+	out := make([]Backend, 0, len(kinds))
+	for _, k := range kinds {
+		if s, err := k.DefaultSocket(home); err == nil {
+			out = append(out, k.New(s))
+		}
+	}
+	return out
+}
