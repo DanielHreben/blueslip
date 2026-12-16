@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -153,5 +154,23 @@ func TestKindsIncludeSecretive(t *testing.T) {
 	b := secretiveAt("/s.sock")
 	if b.Name() != "secretive" || b.Socket() != "/s.sock" {
 		t.Errorf("got %s at %s", b.Name(), b.Socket())
+	}
+}
+
+// A socket path that links into the container, as an owner may set up in ~/.ssh, still
+// finds the container: a copy beside the link is the owner's and goes by its file name.
+func TestSecretiveNameWithALinkedSocket(t *testing.T) {
+	sock := keyringAgent(t).sock
+	sshDir := t.TempDir()
+	link := filepath.Join(sshDir, "secretive.sock")
+	if err := os.Symlink(sock, link); err != nil {
+		t.Fatal(err)
+	}
+	key := newPub(t)
+	copied := filepath.Join(sshDir, "work.pub")
+	writePub(t, copied, key, attribution)
+	got, _ := secretiveAt(link).KeyName(t.Context(), []string{copied})
+	if got != (Key{Name: "work", Fingerprint: ssh.FingerprintSHA256(key)}) {
+		t.Fatalf("got %+v", got)
 	}
 }

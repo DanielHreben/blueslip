@@ -37,7 +37,7 @@ type secretive struct{ standard }
 // key:: signing key) by its comment; the agent, when it holds exactly one key; and last,
 // "a Secretive key". It always names the key.
 func (s secretive) KeyName(ctx context.Context, files []string) (Key, bool) {
-	container := canon(filepath.Dir(s.socket)) + string(filepath.Separator)
+	container := filepath.Dir(canon(s.socket)) + string(filepath.Separator) // the link's target's folder
 	for _, f := range files {
 		pub, comment, ok := readPub(f)
 		if !ok {

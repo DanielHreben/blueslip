@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/DanielHreben/blueslip/internal/backend"
@@ -474,5 +475,18 @@ func TestDoctorSigningKeyNotChecked(t *testing.T) {
 		if cs := signingChecks(t, newSetup(t), settings...); len(cs) != 0 {
 			t.Errorf("%s: checks %+v", name, cs)
 		}
+	}
+}
+
+// An agent that quit may leave its socket behind: with no list, that's not found too.
+func TestDoctorDefaultAgentLeftItsSocket(t *testing.T) {
+	there := filepath.Join(realTempDir(t), "there.sock")
+	mustWriteExecutable(t, there, "")
+	refused := fmt.Errorf("key agent at %s doesn't answer: %w", there, syscall.ECONNREFUSED)
+	running := filepath.Join(realTempDir(t), "running.sock")
+	mustWriteExecutable(t, running, "")
+	cs := keyAgentChecks(t, backendOK{sock: there, err: refused}, backendOK{sock: running})
+	if len(cs) != 2 || !cs[0].OK || !strings.Contains(cs[0].Detail, "not running") || !cs[1].OK {
+		t.Fatalf("checks %+v", cs)
 	}
 }

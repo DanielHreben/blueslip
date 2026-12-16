@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/DanielHreben/blueslip/internal/backend"
@@ -228,8 +229,13 @@ func checkBackends(env *wrap.Env) []setup.Check {
 			})
 			continue
 		}
-		c := checkBackend(b)
-		answered = answered || c.OK
+		c, err := checkBackend(b)
+		if unlisted && errors.Is(err, syscall.ECONNREFUSED) { // an agent that quit and left its socket
+			c = setup.Check{
+				Name: checkKeyAgent, OK: true, Detail: fmt.Sprintf("%s: not running (socket left at %s)", b.Name(), b.Socket()),
+			}
+		}
+		answered = answered || err == nil
 		cs = append(cs, c)
 	}
 	if unlisted && !answered {
@@ -239,6 +245,26 @@ func checkBackends(env *wrap.Env) []setup.Check {
 		})
 	}
 	return cs
+}
+
+// checkBackend checks that one key agent answers, and lists its keys. The error is
+// why it didn't answer.
+func checkBackend(b backend.Backend) (setup.Check, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+	defer cancel()
+	keys, err := b.Health(ctx)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", b.Name(), err)
+		return setup.Check{
+			Name:   checkKeyAgent,
+			Detail: err.Error(),
+			Fix:    "start the key agent and unlock it, or fix its socket in the config's [[key_agent]]",
+		}, err
+	}
+	return setup.Check{
+		Name: checkKeyAgent, OK: true,
+		Detail: fmt.Sprintf("%s at %s answers, %d keys (%s)", b.Name(), b.Socket(), len(keys), strings.Join(keys, ", ")),
+	}, nil
 }
 
 // checkSigningKey checks that the public key file git signs with can be read, so a
@@ -264,24 +290,6 @@ func checkSigningKey(env *wrap.Env) []setup.Check {
 		Fix: "copy the public key into ~/.ssh and point user.signingKey there, " +
 			"or let the app that runs git access other apps' data (see the README)",
 	}}
-}
-
-// checkBackend checks that one key agent answers, and lists its keys.
-func checkBackend(b backend.Backend) setup.Check {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
-	defer cancel()
-	keys, err := b.Health(ctx)
-	if err != nil {
-		return setup.Check{
-			Name:   checkKeyAgent,
-			Detail: fmt.Sprintf("%s: %v", b.Name(), err),
-			Fix:    "start the key agent and unlock it, or fix its socket in the config's [[key_agent]]",
-		}
-	}
-	return setup.Check{
-		Name: checkKeyAgent, OK: true,
-		Detail: fmt.Sprintf("%s at %s answers, %d keys (%s)", b.Name(), b.Socket(), len(keys), strings.Join(keys, ", ")),
-	}
 }
 
 // checkStore is the store's own checks, or why there's no store.

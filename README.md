@@ -67,8 +67,8 @@ backend = "bitwarden"          # or "secretive"
 # socket = "~/Library/Containers/com.bitwarden.desktop/Data/.bitwarden-ssh-agent.sock"
 ```
 
-Without a list, `blueslip doctor` shows an agent that isn't running as not found, and fails only when no agent
-answers. With a list, every agent on it must answer.
+Without a list, `blueslip doctor` shows an agent that isn't running as not found (or as not running, when it left
+its socket behind), and fails only when no agent answers. With a list, every agent on it must answer.
 
 **Modes.** `log-only` (the default) refuses nothing: requests without a slip are logged as `would-refuse`, and setup
 problems only print a warning. `enforce` refuses requests without a slip before the key agent is asked, and refuses
