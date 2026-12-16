@@ -17,7 +17,7 @@ the key agent's own prompt stays the trusted one.
 
 ## Requirements
 
-- macOS. Version 0.5 is macOS-only: the code builds elsewhere, but process lookup and notices have no other
+- macOS. Version 0.6 is macOS-only: the code builds elsewhere, but process lookup and notices have no other
   implementation yet.
 - A supported key agent: the Bitwarden desktop app with its SSH agent turned on, or
   [Secretive](https://github.com/maxgoedjen/secretive) (see [Secretive](#secretive)).
@@ -36,7 +36,7 @@ brew install blueslip
 Or with Go:
 
 ```bash
-go install github.com/DanielHreben/blueslip/cmd/...@v0.5.0   # blueslip and blueslip-notify
+go install github.com/DanielHreben/blueslip/cmd/...@v0.6.0   # blueslip and blueslip-notify
 ```
 
 Then:
@@ -156,7 +156,7 @@ and Blue Slip still shows the attribution rather than the Name, unless you set e
 A Secretive key without "Require authentication" signs without asking. For such a key, the slip and Blue Slip's notice
 are the only check.
 
-## Not covered in 0.5
+## Not covered in 0.6
 
 - A `ProxyJump` leg is started by the real ssh, so it doesn't go through Blue Slip. Its prompt follows the final host's
   notice when that host is gated, and comes with none when it isn't. `doctor` warns about jump hosts.

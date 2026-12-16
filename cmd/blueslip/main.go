@@ -10,7 +10,7 @@ import (
 	"github.com/DanielHreben/blueslip/internal/wrap"
 )
 
-var version = "0.5.0"
+var version = "0.6.0"
 
 func main() {
 	env := wrap.NewEnv(version)
