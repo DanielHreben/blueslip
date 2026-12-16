@@ -1,5 +1,6 @@
 # Homebrew formula for Blue Slip (decision 0042). Install with:
 #   brew tap DanielHreben/blueslip https://github.com/DanielHreben/blueslip
+#   brew trust --formula danielhreben/blueslip/blueslip
 #   brew install blueslip
 class Blueslip < Formula
   desc "Asks AI coding agents why before they use your SSH keys"

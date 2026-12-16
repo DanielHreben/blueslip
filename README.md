@@ -28,6 +28,7 @@ With Homebrew:
 
 ```bash
 brew tap DanielHreben/blueslip https://github.com/DanielHreben/blueslip
+brew trust --formula danielhreben/blueslip/blueslip   # Homebrew loads formulae from a new tap only once trusted
 brew install blueslip
 ```
 
