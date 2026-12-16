@@ -444,7 +444,8 @@ func signingChecks(t *testing.T, w *setupWorld, settings ...string) []setup.Chec
 func TestDoctorSigningKeyReadable(t *testing.T) {
 	w := newSetup(t)
 	pub := filepath.Join(w.home, ".ssh", "work.pub")
-	mustWriteExecutable(t, pub, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@host\n")
+	const line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl me@host\n"
+	mustWriteExecutable(t, pub, line)
 	cs := signingChecks(t, w, "gpg.format=ssh", "user.signingKey=~/.ssh/work")
 	want := filepath.Join(w.home, ".ssh", "work")
 	if len(cs) != 1 || !cs[0].OK || cs[0].Name != "signing key" || cs[0].Detail != want {
