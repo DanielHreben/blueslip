@@ -36,7 +36,7 @@ type Kind struct {
 
 // Kinds lists the kinds of key agent Blue Slip has a back-end for.
 func Kinds() []Kind {
-	return []Kind{bitwardenKind()}
+	return []Kind{bitwardenKind(), secretiveKind()}
 }
 
 // Names lists the kinds' names.

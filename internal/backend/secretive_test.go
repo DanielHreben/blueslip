@@ -1,0 +1,135 @@
+package backend
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"net"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+)
+
+// keyringAgent serves an agent holding one generated key per comment, on a socket
+// in its own folder, which stands in for Secretive's container. It returns the
+// socket and the keys' fingerprints.
+func keyringAgent(t *testing.T, comments ...string) ringAgent {
+	t.Helper()
+	ring := agent.NewKeyring()
+	fps := make([]string, 0, len(comments))
+	for _, c := range comments {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if addErr := ring.Add(agent.AddedKey{PrivateKey: priv, Comment: c}); addErr != nil {
+			t.Fatal(addErr)
+		}
+		signer, err := ssh.NewSignerFromKey(priv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fps = append(fps, ssh.FingerprintSHA256(signer.PublicKey()))
+	}
+	sock := listen(t, func(c net.Conn) {
+		_ = agent.ServeAgent(ring, c) //nolint:errcheck // the test's client hangs up when done
+	})
+	return ringAgent{sock: sock, fps: fps}
+}
+
+// ringAgent is a served keyring: its socket and its keys' fingerprints, in order.
+type ringAgent struct {
+	sock string
+	fps  []string
+}
+
+func secretiveAt(sock string) Backend { return secretiveKind().New(sock) }
+
+func TestSecretiveNameFromACopyOutside(t *testing.T) {
+	sock := keyringAgent(t).sock
+	key := newPub(t)
+	copied := filepath.Join(t.TempDir(), "work.pub")
+	writePub(t, copied, key, "alice@laptop")
+	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{copied})
+	if !ok || got != (Key{Name: "work", Fingerprint: ssh.FingerprintSHA256(key)}) {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
+func TestSecretiveNameInsideTheContainer(t *testing.T) {
+	sock := keyringAgent(t).sock
+	key := newPub(t)
+	inside := filepath.Join(filepath.Dir(sock), "PublicKeys", "abc123.pub")
+	writePub(t, inside, key, "alice@laptop")
+	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{inside})
+	if !ok || got != (Key{Name: "alice@laptop", Fingerprint: ssh.FingerprintSHA256(key)}) {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
+func TestSecretiveNameInsideTheContainerWithoutComment(t *testing.T) {
+	sock := keyringAgent(t).sock
+	inside := filepath.Join(filepath.Dir(sock), "PublicKeys", "abc123.pub")
+	writePub(t, inside, newPub(t), "")
+	if got, _ := secretiveAt(sock).KeyName(t.Context(), []string{inside}); got.Name != "abc123" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSecretiveNameFallsToTheAgent(t *testing.T) {
+	ra := keyringAgent(t, "alice@laptop")
+	sock, fps := ra.sock, ra.fps
+	missing := filepath.Join(t.TempDir(), "id_ecdsa.pub")
+	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{missing})
+	if !ok || got != (Key{Name: "alice@laptop", Fingerprint: fps[0]}) {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
+func TestSecretiveNameWithSeveralKeys(t *testing.T) {
+	sock := keyringAgent(t, "alice@laptop", "alice@desktop").sock
+	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{"/nonexistent.pub"})
+	if !ok || got != (Key{Name: secretiveFallbackName}) {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+}
+
+func TestSecretiveNameWithNoKeys(t *testing.T) {
+	sock := keyringAgent(t).sock
+	if got, _ := secretiveAt(sock).KeyName(t.Context(), nil); got != (Key{Name: secretiveFallbackName}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSecretiveNameOfAKeyWithoutAttribution(t *testing.T) {
+	ra := keyringAgent(t, "")
+	sock, fps := ra.sock, ra.fps
+	got, _ := secretiveAt(sock).KeyName(t.Context(), nil)
+	if got != (Key{Name: secretiveFallbackName, Fingerprint: fps[0]}) {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSecretiveNameWhenAgentIsDown(t *testing.T) {
+	start := time.Now()
+	got, ok := secretiveAt("/nonexistent/socket.ssh").KeyName(t.Context(), []string{"/nonexistent.pub"})
+	if !ok || got != (Key{Name: "a Secretive key"}) {
+		t.Fatalf("got %+v, %v", got, ok)
+	}
+	if time.Since(start) > 3*time.Second {
+		t.Errorf("took %s", time.Since(start))
+	}
+}
+
+func TestKindsIncludeSecretive(t *testing.T) {
+	if got := Names(); !slices.Equal(got, []string{"bitwarden", "secretive"}) {
+		t.Fatalf("names %v", got)
+	}
+	b := secretiveAt("/s.sock")
+	if b.Name() != "secretive" || b.Socket() != "/s.sock" {
+		t.Errorf("got %s at %s", b.Name(), b.Socket())
+	}
+}
