@@ -46,13 +46,16 @@ type ringAgent struct {
 	fps  []string
 }
 
+// attribution is a Secretive key's Key Attribution, the comment in its public key.
+const attribution = "alice@laptop"
+
 func secretiveAt(sock string) Backend { return secretiveKind().New(sock) }
 
 func TestSecretiveNameFromACopyOutside(t *testing.T) {
 	sock := keyringAgent(t).sock
 	key := newPub(t)
 	copied := filepath.Join(t.TempDir(), "work.pub")
-	writePub(t, copied, key, "alice@laptop")
+	writePub(t, copied, key, attribution)
 	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{copied})
 	if !ok || got != (Key{Name: "work", Fingerprint: ssh.FingerprintSHA256(key)}) {
 		t.Fatalf("got %+v, %v", got, ok)
@@ -63,34 +66,53 @@ func TestSecretiveNameInsideTheContainer(t *testing.T) {
 	sock := keyringAgent(t).sock
 	key := newPub(t)
 	inside := filepath.Join(filepath.Dir(sock), "PublicKeys", "abc123.pub")
-	writePub(t, inside, key, "alice@laptop")
+	writePub(t, inside, key, attribution)
 	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{inside})
-	if !ok || got != (Key{Name: "alice@laptop", Fingerprint: ssh.FingerprintSHA256(key)}) {
+	if !ok || got != (Key{Name: attribution, Fingerprint: ssh.FingerprintSHA256(key)}) {
 		t.Fatalf("got %+v, %v", got, ok)
 	}
 }
 
 func TestSecretiveNameInsideTheContainerWithoutComment(t *testing.T) {
 	sock := keyringAgent(t).sock
+	key := newPub(t)
 	inside := filepath.Join(filepath.Dir(sock), "PublicKeys", "abc123.pub")
-	writePub(t, inside, newPub(t), "")
-	if got, _ := secretiveAt(sock).KeyName(t.Context(), []string{inside}); got.Name != "abc123" {
+	writePub(t, inside, key, "")
+	got, _ := secretiveAt(sock).KeyName(t.Context(), []string{inside})
+	if got != (Key{Name: secretiveFallbackName, Fingerprint: ssh.FingerprintSHA256(key)}) {
 		t.Fatalf("got %+v", got)
 	}
 }
 
+// git writes a key:: signing key to a temporary file whose name means nothing.
+func TestSecretiveNameOfGitsTemporaryKeyFile(t *testing.T) {
+	sock := keyringAgent(t).sock
+	key := newPub(t)
+	tmp := filepath.Join(t.TempDir(), ".git_signing_key_tmp2thGyC")
+	writePub(t, tmp, key, attribution)
+	got, _ := secretiveAt(sock).KeyName(t.Context(), []string{tmp, tmp + ".pub"})
+	if got != (Key{Name: attribution, Fingerprint: ssh.FingerprintSHA256(key)}) {
+		t.Fatalf("with a comment: got %+v", got)
+	}
+	writePub(t, tmp, key, "")
+	got, _ = secretiveAt(sock).KeyName(t.Context(), []string{tmp, tmp + ".pub"})
+	if got != (Key{Name: secretiveFallbackName, Fingerprint: ssh.FingerprintSHA256(key)}) {
+		t.Fatalf("without one: got %+v", got)
+	}
+}
+
 func TestSecretiveNameFallsToTheAgent(t *testing.T) {
-	ra := keyringAgent(t, "alice@laptop")
+	ra := keyringAgent(t, attribution)
 	sock, fps := ra.sock, ra.fps
 	missing := filepath.Join(t.TempDir(), "id_ecdsa.pub")
 	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{missing})
-	if !ok || got != (Key{Name: "alice@laptop", Fingerprint: fps[0]}) {
+	if !ok || got != (Key{Name: attribution, Fingerprint: fps[0]}) {
 		t.Fatalf("got %+v, %v", got, ok)
 	}
 }
 
 func TestSecretiveNameWithSeveralKeys(t *testing.T) {
-	sock := keyringAgent(t, "alice@laptop", "alice@desktop").sock
+	sock := keyringAgent(t, attribution, "alice@desktop").sock
 	got, ok := secretiveAt(sock).KeyName(t.Context(), []string{"/nonexistent.pub"})
 	if !ok || got != (Key{Name: secretiveFallbackName}) {
 		t.Fatalf("got %+v, %v", got, ok)

@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"cmp"
 	"context"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,8 @@ const (
 	secretiveName = "secretive"
 	// secretiveFallbackName names a Secretive key when nothing tells which one it is (decision 0046).
 	secretiveFallbackName = "a Secretive key"
+	// gitTempKeyPrefix starts the name of the file git writes a key:: signing key to.
+	gitTempKeyPrefix = ".git_signing_key_tmp"
 )
 
 // secretiveKind is Secretive's agent, which keeps keys in the Secure Enclave and speaks
@@ -28,10 +31,11 @@ func secretiveKind() Kind {
 // attribution, not the name its owner gave it, which never leaves Secretive.
 type secretive struct{ standard }
 
-// KeyName tries, in order (decision 0046): a readable file outside Secretive's container,
-// by its file name, since its owner named the copy; a readable file inside it, by its
-// comment, since the file name there is an id; the agent, when it holds exactly one key;
-// and last, "a Secretive key". It always names the key.
+// KeyName tries, in order (decision 0046): a readable file its owner named, by that
+// file name, since they named the copy after the key; a readable file they didn't name
+// (inside Secretive's container, where the name is an id, or git's temporary file for a
+// key:: signing key) by its comment; the agent, when it holds exactly one key; and last,
+// "a Secretive key". It always names the key.
 func (s secretive) KeyName(ctx context.Context, files []string) (Key, bool) {
 	container := canon(filepath.Dir(s.socket)) + string(filepath.Separator)
 	for _, f := range files {
@@ -39,11 +43,11 @@ func (s secretive) KeyName(ctx context.Context, files []string) (Key, bool) {
 		if !ok {
 			continue
 		}
-		name := baseName(f)
-		if strings.HasPrefix(canon(f), container) && comment != "" {
-			name = comment
+		k := Key{Name: baseName(f), Fingerprint: ssh.FingerprintSHA256(pub)}
+		if strings.HasPrefix(canon(f), container) || strings.HasPrefix(filepath.Base(f), gitTempKeyPrefix) {
+			k.Name = cmp.Or(comment, secretiveFallbackName)
 		}
-		return Key{Name: name, Fingerprint: ssh.FingerprintSHA256(pub)}, true
+		return k, true
 	}
 	return s.fromAgent(ctx), true
 }
@@ -55,9 +59,5 @@ func (s secretive) fromAgent(ctx context.Context) Key {
 	if err != nil || len(keys) != 1 {
 		return Key{Name: secretiveFallbackName}
 	}
-	k := Key{Name: keys[0].Comment, Fingerprint: ssh.FingerprintSHA256(keys[0])}
-	if k.Name == "" {
-		k.Name = secretiveFallbackName
-	}
-	return k
+	return Key{Name: cmp.Or(keys[0].Comment, secretiveFallbackName), Fingerprint: ssh.FingerprintSHA256(keys[0])}
 }
