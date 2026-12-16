@@ -5,8 +5,8 @@
 class Blueslip < Formula
   desc "Asks AI coding agents why before they use your SSH keys"
   homepage "https://github.com/DanielHreben/blueslip"
-  url "https://github.com/DanielHreben/blueslip/archive/refs/tags/v0.5.0.tar.gz"
-  sha256 "0d11b4c0e9a9dbb11053b606c0d1671899b320122447a15fd480afbc2792329d"
+  url "https://github.com/DanielHreben/blueslip/archive/refs/tags/v0.6.0.tar.gz"
+  sha256 "3fb1879a3bf04d1cf16ed313646401d2985899a7d9f6fe8afe0a086f8de1570a"
   license "MIT"
   head "https://github.com/DanielHreben/blueslip.git", branch: "main"
 
